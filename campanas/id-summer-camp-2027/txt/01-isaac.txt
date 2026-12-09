@@ -1,5 +1,7 @@
 Hi {{firstName | there}},
 
+My name is Adam Lundegard, and I am Director of Culture at Eture. Before Spain, I played at Clemson University, where we won two NCAA national championships. Today I still play, for Vinaròs CF, in the same town where the ID Summer Camp is held.
+
 Every summer, players arrive in Vinaròs carrying the same thing: a reputation. Captain of their club. Top scorer. The name every coach in their league knows.
 
 On the first morning, none of that travels with them. The Spanish coaches have never seen them play. The field does not know their ranking. For three weeks, the only thing that counts is who they are, today, with the ball and without it.
@@ -24,7 +26,7 @@ Before you think about colleges, divisions or scholarships, answer one question 
 
 -- FOR THE PARENTS --
 
-Over the next four weeks I will write to you once a week about the camp: what a day in Vinaròs looks like, what we ask of the players, what we do and do not promise, and the questions families ask us most. My aim is that, by the end, you know whether this is right for your son or daughter, whatever you decide.
+Over the next four weeks, our Director of Marketing & Communication and I will take turns writing to you, once a week: what a day in Vinaròs looks like, what we ask of the players, what we do and do not promise, and the questions families ask us most. My aim is that, by the end, you know whether this is right for your son or daughter, whatever you decide.
 
 THE 2027 EDITION
 Edition: 6th · Summer 2027
@@ -36,8 +38,8 @@ Who: Players in 9th, 10th and 11th grade
 Discover the camp: https://www.eturesports.com/programs/eture-id-camp
 
 Made in Adversity,
-[NOMBRE Y APELLIDO]
-[Cargo], Eture Sports
-On behalf of the whole Eture team in Vinaròs
+Adam Lundegard
+Director of Culture, Eture Sports
+Two-time NCAA National Champion with Clemson
 
 P.S. The 2027 squad is selected in a single intake, and the group is small on purpose. When it is complete, the camp closes. Dates, what is included and the application are here (https://www.eturesports.com/programs/eture-id-camp).

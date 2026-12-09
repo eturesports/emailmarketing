@@ -15,7 +15,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { emails, PS, SIGNATURE } from "./emails.mjs";
+import { emails, PS, SIGNERS } from "./emails.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FONT = "Poppins,'Helvetica Neue',Helvetica,Arial,sans-serif";
@@ -48,12 +48,33 @@ const h2 = (text) =>
 const quote = (text) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f5f5f7;border-radius:18px;margin:6px 0 24px 0;"><tr><td style="padding:22px 24px;font-family:${FONT};font-size:20px;line-height:1.35;font-weight:700;letter-spacing:-0.3px;color:#1d1d1f;">${inline(text)}</td></tr></table>`;
 
+/** A full-width photo with a caption, 536px inside the card. */
+const image = ({ src, alt, caption }) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 22px 0;"><tr><td>
+  <img src="${src}" width="536" alt="${esc(alt)}" style="display:block;border:0;width:100%;max-width:536px;height:auto;border-radius:18px;">
+  ${caption ? `<p style="margin:10px 0 0 0;font-family:${FONT};font-size:13px;line-height:1.5;color:#86868b;">${esc(caption)}</p>` : ""}
+</td></tr></table>`;
+
+function signature(who) {
+  const lines = who.lines.map(esc).join("<br>");
+  const text = `<p style="margin:0 0 4px 0;font-family:${FONT};font-size:16px;line-height:1.6;color:#1d1d1f;">Made in Adversity,</p>
+  <p style="margin:0;font-family:${FONT};font-size:16px;line-height:1.5;color:#1d1d1f;"><strong style="font-weight:600;">${esc(who.name)}</strong><br><span style="font-size:14px;color:#6e6e73;">${lines}</span></p>`;
+  if (!who.photo) return `<tr><td class="pad" style="padding:0 32px 24px 32px;">${text}</td></tr>`;
+  return `<tr><td class="pad" style="padding:0 32px 24px 32px;">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td valign="middle" style="padding-right:16px;"><img src="${who.photo}" width="64" height="64" alt="${esc(who.name)}" style="display:block;border:0;width:64px;height:64px;border-radius:32px;object-fit:cover;object-position:center top;"></td>
+    <td valign="middle">${text}</td>
+  </tr></table>
+</td></tr>`;
+}
+
 function paragraphs(list) {
   return list
     .map((item) => {
       if (Array.isArray(item)) return p(item.map(inline).join("<br>"));
       if (item.h) return h2(item.h);
       if (item.quote) return quote(item.quote);
+      if (item.img) return image(item.img);
       return p(inline(item));
     })
     .join("\n");
@@ -151,12 +172,7 @@ ${e.after ? section(paragraphs(e.after)) : ""}
 ${e.box ? box(e.box) : ""}
 ${cta(e.cta)}
 
-${section(
-  p("Made in Adversity,", "margin-bottom:4px;") +
-    p(
-      `<strong style="font-weight:600;">${esc(SIGNATURE.name)}</strong><br><span style="color:#6e6e73;">${esc(SIGNATURE.role)}<br>${esc(SIGNATURE.team)}</span>`,
-    ),
-)}
+${signature(SIGNERS[e.signer])}
 
 <tr><td class="pad" style="padding:0 32px;"><div style="height:1px;background:#e8e8ed;line-height:1px;font-size:0;">&nbsp;</div></td></tr>
 <tr><td class="pad" style="padding:20px 32px 8px 32px;">${p(inline(PS), "font-size:15px;color:#6e6e73;")}</td></tr>
@@ -182,13 +198,15 @@ function text(e) {
     if (Array.isArray(item)) out.push(item.map(plain).join("\n"));
     else if (item.h) out.push(`-- ${item.h.toUpperCase()} --`);
     else if (item.quote) out.push(`"${plain(item.quote)}"`);
+    else if (item.img) continue;
     else out.push(plain(item));
   }
   if (e.faq) for (const [q, a] of e.faq) out.push(`${plain(q)}\n${plain(a)}`);
   if (e.after) out.push(...e.after.map(plain));
   if (e.box) out.push(`${e.box.title.toUpperCase()}\n${e.box.rows.map(([k, v]) => `${k}: ${plain(v)}`).join("\n")}`);
   out.push(`${e.cta.label}: ${e.cta.url}`);
-  out.push(`Made in Adversity,\n${SIGNATURE.name}\n${SIGNATURE.role}\n${SIGNATURE.team}`);
+  const who = SIGNERS[e.signer];
+  out.push(`Made in Adversity,\n${who.name}\n${who.lines.join("\n")}`);
   out.push(plain(PS));
   return out.join("\n\n") + "\n";
 }

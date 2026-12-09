@@ -1,5 +1,7 @@
 Hi {{firstName | there}},
 
+Last week Adam told you who we are. This week I want to show you what we do.
+
 Imagine waking up wanting to train. The first session starts early, before the heat of a Spanish July, on professional-level grass. A Spanish coach is already waiting.
 
 That is how a day at the ID Summer Camp begins.
@@ -20,6 +22,12 @@ That phrase is behind everything we do, and it is not about punishment. It is ab
 
 And it works both ways. We hold ourselves to the same standard we ask of the players: coaches who know what kind of player and person we are trying to develop, sessions with a purpose, and progress that has to be earned.
 
+-- YORDAN'S STORY --
+
+Yordan Torres lived these days at the ID Summer Camp. He came back to Spain for a gap year with Eture, and today he is a defender at La Salle University, NCAA Division I.
+
+He did not get there by being the best player in Vinaròs on day one. He got there by meeting the standard every day after it.
+
 -- FOR THE PLAYER --
 
 Three weeks is long enough to feel the difference between training and training with a standard. Most players notice it in the second week, when they stop asking what a drill is for and start seeing it.
@@ -38,8 +46,7 @@ All-inclusive: Training, accommodation, transport, insurance
 Request the catalog: https://www.eturesports.com/programs/eture-id-camp#catalog
 
 Made in Adversity,
-[NOMBRE Y APELLIDO]
-[Cargo], Eture Sports
-On behalf of the whole Eture team in Vinaròs
+[TU NOMBRE Y APELLIDO]
+Director of Marketing & Communication, Eture Sports
 
 P.S. The 2027 squad is selected in a single intake, and the group is small on purpose. When it is complete, the camp closes. Dates, what is included and the application are here (https://www.eturesports.com/programs/eture-id-camp).

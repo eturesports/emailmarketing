@@ -1,6 +1,6 @@
 Hi {{firstName | there}},
 
-This is my last letter about the 2027 camp.
+This is the last letter about the 2027 camp, so I wanted to write it myself.
 
 Many of the families we speak to carry the same worry: that if the offers have not arrived yet, it is already too late. That a player's level at 15 or 16 is their ceiling.
 
@@ -12,7 +12,7 @@ We do not believe that. Talent often needs time, the right environment and someo
 
 Hussein Abdulaziz came to the ID Summer Camp. He stayed with us for a gap year in Spain, and today he plays at Tyler Junior College in Texas.
 
-His pathway did not end at the camp. It started there. He tells it in his own words, in a short video on this page (https://www.eturesports.com/lp/summer-camp).
+Isaac, Yordan, Whit and Hussein all started in the same place, and none of their pathways looked the same. That is the point: the camp is not where a pathway ends, it is where it starts. Hussein tells his in his own words, in a short video on this page (https://www.eturesports.com/lp/summer-camp).
 
 -- FOR THE PLAYER --
 
@@ -36,8 +36,8 @@ Who: Players in 9th, 10th and 11th grade
 Apply now: https://www.eturesports.com/programs/eture-id-camp
 
 Made in Adversity,
-[NOMBRE Y APELLIDO]
-[Cargo], Eture Sports
-On behalf of the whole Eture team in Vinaròs
+Adam Lundegard
+Director of Culture, Eture Sports
+Two-time NCAA National Champion with Clemson
 
 P.S. The 2027 squad is selected in a single intake, and the group is small on purpose. When it is complete, the camp closes. Dates, what is included and the application are here (https://www.eturesports.com/programs/eture-id-camp).
