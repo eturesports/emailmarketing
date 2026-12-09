@@ -40,9 +40,22 @@ function plain(text) {
 const p = (html, extra = "") =>
   `<p style="margin:0 0 18px 0;font-family:${FONT};font-size:16px;line-height:1.6;font-weight:400;color:#1d1d1f;${extra}">${html}</p>`;
 
+/** A section label inside the letter: "For the player", "For the parents". */
+const h2 = (text) =>
+  `<p style="margin:30px 0 6px 0;font-family:${FONT};font-size:12px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#9f1b20;">${esc(text)}</p>`;
+
+/** A brand line set apart: grey card, large bold ink. */
+const quote = (text) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f5f5f7;border-radius:18px;margin:6px 0 24px 0;"><tr><td style="padding:22px 24px;font-family:${FONT};font-size:20px;line-height:1.35;font-weight:700;letter-spacing:-0.3px;color:#1d1d1f;">${inline(text)}</td></tr></table>`;
+
 function paragraphs(list) {
   return list
-    .map((item) => (Array.isArray(item) ? p(item.map(inline).join("<br>")) : p(inline(item))))
+    .map((item) => {
+      if (Array.isArray(item)) return p(item.map(inline).join("<br>"));
+      if (item.h) return h2(item.h);
+      if (item.quote) return quote(item.quote);
+      return p(inline(item));
+    })
     .join("\n");
 }
 
@@ -139,7 +152,7 @@ ${e.box ? box(e.box) : ""}
 ${cta(e.cta)}
 
 ${section(
-  p("Speak soon,", "margin-bottom:4px;") +
+  p("Made in Adversity,", "margin-bottom:4px;") +
     p(
       `<strong style="font-weight:600;">${esc(SIGNATURE.name)}</strong><br><span style="color:#6e6e73;">${esc(SIGNATURE.role)}<br>${esc(SIGNATURE.team)}</span>`,
     ),
@@ -165,12 +178,17 @@ ${section(
 
 function text(e) {
   const out = [];
-  for (const item of e.body) out.push(Array.isArray(item) ? item.map(plain).join("\n") : plain(item));
+  for (const item of e.body) {
+    if (Array.isArray(item)) out.push(item.map(plain).join("\n"));
+    else if (item.h) out.push(`-- ${item.h.toUpperCase()} --`);
+    else if (item.quote) out.push(`"${plain(item.quote)}"`);
+    else out.push(plain(item));
+  }
   if (e.faq) for (const [q, a] of e.faq) out.push(`${plain(q)}\n${plain(a)}`);
   if (e.after) out.push(...e.after.map(plain));
   if (e.box) out.push(`${e.box.title.toUpperCase()}\n${e.box.rows.map(([k, v]) => `${k}: ${plain(v)}`).join("\n")}`);
   out.push(`${e.cta.label}: ${e.cta.url}`);
-  out.push(`Speak soon,\n${SIGNATURE.name}\n${SIGNATURE.role}\n${SIGNATURE.team}`);
+  out.push(`Made in Adversity,\n${SIGNATURE.name}\n${SIGNATURE.role}\n${SIGNATURE.team}`);
   out.push(plain(PS));
   return out.join("\n\n") + "\n";
 }

@@ -5,23 +5,18 @@
       ejecutar `build.mjs`.
 
 ## Datos que confirmar con el equipo del camp (VERIFY)
-Lo que no está en la web ni en la base de Operaciones y he escrito como
-plausible. Si algo no es cierto, se cambia o se quita.
+Lo que no está en la web ni en la base de Operaciones. Si algo no es cierto,
+se cambia o se quita.
 
-- [ ] **Carta 2:** la primera sesión es por la mañana, se descansa en las horas
-      de calor, la clase de español va por la tarde antes de la segunda
-      sesión, por la noche el grupo va a la playa. (El orden real está en el
-      catálogo.)
-- [ ] **Carta 2:** «todos los partidos se graban».
-- [ ] **Carta 2:** la palabra «pausa» como algo que los entrenadores repiten.
-      Si no les suena, cambiarla por una expresión que usen de verdad: es el
-      detalle que hace creíble la escena.
+- [ ] **Carta 2:** la primera sesión es por la mañana temprano, «antes del
+      calor».
+- [ ] **Carta 3:** «hacia el cuarto o quinto día casi todos se chocan con un
+      muro» (lo dirá mejor un entrenador del camp, con un ejemplo real).
 - [ ] **Carta 4:** «se entrena en inglés» (coaching works in English).
-- [ ] **Carta 4:** la llamada dura unos quince minutos.
 - [ ] **Carta 4:** «muchos jugadores del camp vuelven a casa y siguen con el
       instituto».
-- [ ] **¿Camp mixto?** Las cartas dicen «your player» y «they» para servir a
-      chicos y chicas. Si es solo masculino, se puede pasar a «your son».
+- [ ] **¿Camp mixto?** La carta 1 dice «your son or daughter» y las demás
+      «your player». Si es solo masculino, se cambia.
 
 ## Datos ya comprobados (9 dic 2026)
 - Fechas, ampliación, grados, todo incluido, aeropuertos: página del camp.

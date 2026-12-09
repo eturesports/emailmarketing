@@ -1,17 +1,23 @@
 /**
  * Eture ID Summer Camp 2027: newsletter campaign, five weekly emails.
  *
- * The copy lives here once; `build.mjs` turns it into the HTML the campaign
- * editor takes and the plain-text alternative.
+ * Voice: Eture's own, from the Brand Philosophy & Verbal Identity document
+ * and the admissions sales manual (docs/copywriting/voz-marca-eture.md).
+ * A demanding mentor who believes in the player: speaks to the player and to
+ * the parents separately, talks about character, standards and the pathway,
+ * never promises shortcuts. Isra Bravo's books supply technique only (one
+ * real story per letter, concrete scenes, honest about what is hard).
  *
- * Inline markup in paragraphs: **bold**, [text](url). A paragraph that is an
- * array is a run of one-line sentences, set with line breaks.
+ * The series follows Eture's cultural code, one value per letter:
+ *   1 Identity · 2 Standard · 3 Adversity · 4 Patience (parents) · 5 Belief
  *
- * Rules this copy keeps (see ../../docs/copywriting/guia-eture.md):
- * - No em dash anywhere. The business reads it as machine-written.
- * - No promise of a scholarship, a roster spot or a result.
- * - Every fact is from the live camp page or the operations database
- *   (checked 9 Dec 2026). Lines marked VERIFY in CHECKLIST.md need a human.
+ * The copy lives here once; `build.mjs` turns it into HTML and plain text.
+ * Inline markup: **bold**, [text](url). An array is a run of short lines.
+ * { h } is a section label ("For the player"), { quote } a brand line set apart.
+ *
+ * Rules: no em dash anywhere; no promise of a scholarship, roster spot or
+ * result; every fact from the camp page or the operations database
+ * (checked 9 Dec 2026); anything else is listed in CHECKLIST.md.
  */
 
 export const LINKS = {
@@ -21,17 +27,16 @@ export const LINKS = {
   call: "https://firstcall-eturesports.youcanbook.me/",
 };
 
-/** The same P.S. closes every email: a fixed anchor, repeated on purpose. */
+/** The same P.S. closes every letter. */
 export const PS =
-  "P.S. Places open in a single intake and the squad is capped. When it fills, the camp closes. Dates, what is included and the application are [here](" +
+  "P.S. The 2027 squad is selected in a single intake, and the group is small on purpose. When it is complete, the camp closes. Dates, what is included and the application are [here](" +
   LINKS.camp +
   ").";
 
-/** Two voices: a person writes, the team stands behind it. */
 export const SIGNATURE = {
   name: "[NOMBRE Y APELLIDO]",
   role: "[Cargo], Eture Sports",
-  team: "and the whole Eture team in Vinaròs",
+  team: "On behalf of the whole Eture team in Vinaròs",
 };
 
 export const EDITION = [
@@ -43,133 +48,132 @@ export const EDITION = [
 ];
 
 export const emails = [
-  // ───────────────────────────── 1 ─────────────────────────────
+  // ─────────────────────── 1 · IDENTITY ───────────────────────
   {
     slug: "01-isaac",
     week: 1,
-    subject: "He came back for a second summer",
-    subjectB: "Why Isaac flew back to Spain",
+    subject: "We see potential before it becomes obvious",
+    subjectB: "Isaac came back for a second summer",
     preheader:
-      "Most kids go to a camp once. Isaac came twice. Today he plays at Northwestern.",
-    eyebrow: "Eture ID Summer Camp · Letter 1 of 5",
-    title: "The kid who came back",
+      "Isaac Rosenthal spent two summers with us in Vinaròs. Today he plays NCAA Division I.",
+    eyebrow: "Made in Adversity · Letter 1 of 5",
+    title: "Who are you when nobody knows your name?",
     body: [
       "Hi {{firstName | there}},",
-      [
-        "Most kids go to a summer camp once.",
-        "They get the shirt, the photos, a few new friends.",
-        "Then they fly home and the camp becomes a memory.",
-      ],
-      "Isaac Rosenthal came to Vinaròs, on the Spanish coast.",
-      "**And the next summer, he came back.**",
-      "Not for the beach, although the beach is right there. He came back because something happened in those three weeks that he wanted more of. Two sessions a day. Spanish coaches who did not care what his club ranking was back home, only what he did with the ball that morning.",
-      "After his second summer he stayed with us for a gap year in Spain.",
-      "Today he is on the roster at **Northwestern University. NCAA Division I.**",
-      "I am not going to tell you the camp got him there. Isaac got himself there. What the camp gave him was the first look: at how football is taught in Spain, at living away from home, at what the next level actually asks of a player.",
-      "At Eture we describe our work in three verbs: identify potential, build character, produce talent. The ID Summer Camp is the first one. Three weeks in Spain for 9th, 10th and 11th graders, where we get to know your player, and your player gets to know us. **Come and develop. Get identified.**",
-      "Once a week, until the squad is full, I will write to you about it. What a day there looks like. The hard parts no brochure mentions. The questions parents ask us most. If that is not for you, the link to unsubscribe is at the bottom, and no hard feelings.",
+      "Every summer, players arrive in Vinaròs carrying the same thing: a reputation. Captain of their club. Top scorer. The name every coach in their league knows.",
+      "On the first morning, none of that travels with them. The Spanish coaches have never seen them play. The field does not know their ranking. For three weeks, the only thing that counts is who they are, today, with the ball and without it.",
+      "That is where our work begins. At Eture we describe it in three steps:",
+      { quote: "Identify potential. Build character. Produce talent." },
+      "The ID Summer Camp is the first step. It is how we get to know a player, and how a player and their family get to know us. We want to know who you are. We also want you to know who we are.",
+      { h: "Isaac's story" },
+      "Isaac Rosenthal came to the ID Summer Camp as a high school player who wanted to find out how far he could go. The next summer, he came back. After his second camp, he stayed with us for a gap year in Spain.",
+      "Today he is on the roster at **Northwestern University, NCAA Division I.**",
+      "The camp did not get him there. Isaac did, through two summers and a full year of work. What the camp gave him was the first honest look at the standard the next level asks for, and the belief that he could meet it.",
+      { h: "For the player" },
+      "Before you think about colleges, divisions or scholarships, answer one question for yourself: who are you as a player when nobody knows your name? Three weeks in Spain is a good place to find out.",
+      { h: "For the parents" },
+      "Over the next four weeks I will write to you once a week about the camp: what a day in Vinaròs looks like, what we ask of the players, what we do and do not promise, and the questions families ask us most. My aim is that, by the end, you know whether this is right for your son or daughter, whatever you decide.",
     ],
     box: { title: "The 2027 edition", rows: EDITION },
-    cta: { label: "See the camp", url: LINKS.camp },
+    cta: { label: "Discover the camp", url: LINKS.camp },
   },
 
-  // ───────────────────────────── 2 ─────────────────────────────
+  // ─────────────────────── 2 · STANDARD ───────────────────────
   {
     slug: "02-un-dia",
     week: 2,
-    subject: "A Tuesday in Vinaròs",
-    subjectB: "What your player's day looks like in Spain",
+    subject: "The next level has a standard",
+    subjectB: "A day at the ID Summer Camp in Vinaròs",
     preheader:
-      "Two sessions, one Spanish class and the Mediterranean down the road.",
-    eyebrow: "Eture ID Summer Camp · Letter 2 of 5",
-    title: "A Tuesday in Vinaròs",
+      "Two sessions a day, Spanish football and the Mediterranean. What a day in Vinaròs asks of a player.",
+    eyebrow: "Made in Adversity · Letter 2 of 5",
+    title: "The next level has a standard",
     body: [
       "Hi {{firstName | there}},",
-      "Last week I told you about Isaac. This week, instead of telling you what the camp is, let me walk you through one ordinary day of it.",
-      "**Morning.** The first session starts before the heat does. Professional-level grass and a Spanish coach. Nobody runs laps for the sake of it. Every drill has a question inside it: where is the space, who is free, what happens if you take one more touch?",
-      "Your player will hear the word **“pausa”** a lot. It means: slow down, look, then play. It is the first thing Spanish football teaches and the last thing most players learn.",
-      "**Midday.** Lunch together. Then the hottest hours of a Spanish July, which is when the whole town slows down. So do we.",
-      "**Afternoon.** Spanish class with local teachers. Not a language course, an introduction: enough to order food, joke with a teammate, and understand what the coach just shouted. Then the second session.",
-      "**Evening.** The sea. Vinaròs is a fishing town on the Mediterranean, and at this hour the whole squad tends to end up by the water.",
-      "Some days there is a match instead: friendlies between the squad and against local clubs. Every one of them is filmed, which means your player goes home with footage of themselves competing in Spain, with Eture's name on it.",
-      "And on free days: Valencia, Barcelona, the coast around them.",
-      "Then you do it again. For three weeks.",
-      "By the second week something changes. Players stop asking what the drill is for. They start seeing it.",
-      "We have a name for that: **embrace the standard**. It is not punishment, it is preparation. The next level has a standard, and three weeks is long enough to feel what it is.",
-      "The full daily schedule, the facilities and the pricing are in the program catalog. Ask for it and it lands in your inbox.",
+      "Imagine waking up wanting to train. The first session starts early, before the heat of a Spanish July, on professional-level grass. A Spanish coach is already waiting.",
+      "That is how a day at the ID Summer Camp begins.",
+      { h: "A day in Vinaròs" },
+      "**Two sessions a day.** We train with the ETURE Spanish Methodology: tactical, technical, physical and mental work, every session with a clear purpose. Training here is never a routine to get through. Every drill is built around a decision: where the space is, who is free, when to play forward.",
+      "**Spanish classes.** Introductory classes with local teachers, so players can live the country and not just visit it.",
+      "**Friendly matches.** Games within the squad and against local clubs. Players build real footage of themselves competing in Spain, and every highlight carries Eture's context.",
+      "**Life around it.** The beaches of Vinaròs, and trips to Valencia and Barcelona. Friendships with players from other states and countries who share the same ambition.",
+      { quote: "Embrace the standard." },
+      "That phrase is behind everything we do, and it is not about punishment. It is about preparation. The next level is demanding, so the environment that prepares you for it has to be demanding too.",
+      "And it works both ways. We hold ourselves to the same standard we ask of the players: coaches who know what kind of player and person we are trying to develop, sessions with a purpose, and progress that has to be earned.",
+      { h: "For the player" },
+      "Three weeks is long enough to feel the difference between training and training with a standard. Most players notice it in the second week, when they stop asking what a drill is for and start seeing it.",
+      { h: "For the parents" },
+      "The full daily schedule, the facilities, the price and everything that is included are in the program catalog. Ask for it below and we will send it to your inbox.",
     ],
     box: {
-      title: "What a day holds",
+      title: "What the camp includes",
       rows: [
         ["Training", "Double sessions, ETURE Spanish Methodology"],
-        ["Matches", "Friendlies in-squad and against local clubs, filmed"],
+        ["Matches", "Friendlies in-squad and against local clubs"],
         ["Classes", "Introductory Spanish with local teachers"],
-        ["Trips", "Vinaròs, Valencia, Barcelona and around"],
+        ["Culture", "Vinaròs, Valencia, Barcelona and around"],
+        ["All-inclusive", "Training, accommodation, transport, insurance"],
       ],
     },
     cta: { label: "Request the catalog", url: LINKS.catalog },
   },
 
-  // ───────────────────────────── 3 ─────────────────────────────
+  // ─────────────────────── 3 · ADVERSITY ───────────────────────
   {
     slug: "03-malas-noticias",
     week: 3,
-    subject: "Bad news first",
-    subjectB: "What we leave out of the brochure",
+    subject: "Made in Adversity",
+    subjectB: "What happens on day five",
     preheader:
-      "Three hard things about the camp, and who it is not for.",
-    eyebrow: "Eture ID Summer Camp · Letter 3 of 5",
-    title: "Bad news first",
+      "It will be hot, it will be hard, and nobody will know your name. That is the point.",
+    eyebrow: "Made in Adversity · Letter 3 of 5",
+    title: "Made in Adversity",
     body: [
       "Hi {{firstName | there}},",
-      "Every camp shows you the sunset photos. Fair enough, we have those too.",
-      "Today I want to tell you the other part, because you will find out anyway and I would rather you heard it from me.",
-      "**One: it is hot.** July on the Spanish coast is July on the Spanish coast. We train around the heat, we hydrate, we rest when the town rests. But your player will sweat more than they ever have on a pitch.",
-      "**Two: the training is hard.** Two sessions a day, for three weeks. Around day four, most players hit a wall. Legs heavy, head full. That is normal. What they do on day five is the interesting part.",
-      "**Three: nobody here knows who they are.** Back home your player might be the captain, the one with the trophies, the name every coach in the league knows. In Vinaròs that resets to zero. For some players that is uncomfortable. For most, it is the first time they find out what they are worth without the reputation.",
-      "Our motto is **Made in Adversity**. It is not a slogan for a shirt. It is what happens on day five.",
-      "So let me be clear about who this camp is not for.",
-      [
-        "It is not for a player who wants a holiday with a ball.",
-        "It is not for a family looking for a guaranteed scholarship. Nobody can promise that. If someone does, walk away.",
-        "And it is not for a player who is only coming because their parents want them to.",
-      ],
-      "It is for a 9th, 10th or 11th grader who wants to know, honestly, how good they are and what the next step asks of them. And who is willing to be uncomfortable for three weeks to find out.",
-      "If your player is reading over your shoulder, here are two questions for them. They are the same two we ask on every first call. **What do you want? And what are you willing to do for it?**",
-      "If the answers come quickly, the application takes a few minutes. Fill it in properly: it is the first thing our staff reads about them.",
-      "Not for everyone. Built for the committed.",
+      "Our motto is not a slogan for a shirt. It is the name of the change we ask every player to accept.",
+      "So I want to be honest with you about the hard parts of the camp, because you deserve to know them before your player arrives, not after.",
+      "**It is hot.** July on the Mediterranean coast. We train around the heat and we look after the players, but they will work harder in it than they ever have.",
+      "**It is demanding.** Two sessions a day for three weeks. Around the fourth or fifth day, almost every player hits a wall: heavy legs, a full head, a bad session. That moment is not a problem in the camp. It is the camp.",
+      "**It starts from zero.** The reputation stays at home. For some players that is uncomfortable. For most, it is the first time they discover what they are worth on their own.",
+      { quote: "The difficult moments matter. They reveal character." },
+      "What a player does the morning after a bad session says more about their future than any highlight. Do they ask the coach what to change? Do they help a teammate who is struggling? That is the character we are looking for, and the character we help build.",
+      { h: "For the player" },
+      "On every first call, we ask players two questions. I will ask you the same ones now. **What do you want? And what are you willing to do, and give up, to go after it?**",
+      "If you can answer both, this camp is for you.",
+      { h: "For the parents" },
+      "Eture is not for everyone, and the camp is not either. It is not a holiday with a ball. It is not for a player who is only coming because someone else wants them to. And it is not for a family looking for a guaranteed scholarship: nobody can honestly promise that, and we will not.",
+      "It is for a 9th, 10th or 11th grader who wants to find out, honestly, how good they are and what the next step asks of them.",
+      { quote: "Not for everyone. Built for the committed." },
     ],
     cta: { label: "Apply for the 2027 camp", url: LINKS.camp },
   },
 
-  // ───────────────────────────── 4 ─────────────────────────────
+  // ─────────────────────── 4 · PATIENCE (parents) ───────────────────────
   {
     slug: "04-dos-jugadores",
     week: 4,
-    subject: "Two players, same level",
+    subject: "We do not promise shortcuts",
     subjectB: "The questions parents ask us most",
     preheader:
-      "Same club, same talent. Two years later, two very different emails.",
-    eyebrow: "Eture ID Summer Camp · Letter 4 of 5",
-    title: "Two players, same level",
+      "What Eture does, what your player does, and who decides. A letter for parents.",
+    eyebrow: "Made in Adversity · Letter 4 of 5",
+    title: "We do not promise shortcuts",
     body: [
       "Hi {{firstName | there}},",
-      "Picture two sixteen-year-olds. Same club, same position, same level. Both dream of playing college soccer. Both have parents who would do anything to help.",
-      "Two years later, one of them is on a college roster.",
-      "The other is still emailing coaches who never write back.",
-      "What was the difference? Usually not talent. We have placed more than 700 players in US colleges since 2015, and when we look back, the ones who made it tend to have three things the others did not:",
-      "**Footage with context.** Not a highlight reel from a local tournament, but matches against good opposition, in a setting a college coach recognises.",
-      "**Someone credible who has seen them play** and can say so.",
-      "**Proof they can live away from home.** Coaches recruit people, not just players.",
-      "The ID Summer Camp gives your player a first, real version of all three. And since you are the one deciding, here is how the work is split.",
-      "**Our part** is the environment, the coaching, the footage and, when the level is there, putting your player in front of the right people. **Your player's part** is to earn that level. **The college coach** decides who they recruit. Nobody else does, and nobody honest will tell you otherwise.",
-      "Talent gets a player noticed. Character takes them further.",
-      "This is the letter for parents, so here are the questions you ask us most.",
+      "This letter is for parents.",
+      "Since 2015, Eture has helped more than 700 players continue their careers at US colleges. If those years have taught us one thing, it is that families deserve a clear answer to a simple question: who does what?",
+      { h: "How the work is split" },
+      "**Our part** is the environment, the method, the standard and the network. When a player reaches the level, we can open doors and put them in front of the right people.",
+      "**Your player's part** is to earn that level, day after day.",
+      "**The college coach** decides who they recruit. Nobody else does, and nobody honest will tell you otherwise.",
+      { quote: "Talent gets you noticed. Character takes you further." },
+      "That is why we never measure the experience only by one result. A division, a scholarship percentage or an offer is a result. Who your player becomes on the way, more independent, more disciplined, more sure of who they are, is the outcome. The result is what happens. The outcome is who you become.",
+      { h: "Questions parents ask us" },
     ],
     faq: [
       [
         "Who looks after them?",
-        "Our staff, the whole time. Accommodation, transport and insurance are included, and we pick players up and drop them off at Barcelona, Castellón or Valencia airport.",
+        "Our staff, throughout the camp. Accommodation, transport and insurance are included, and we pick players up and drop them off at Barcelona, Castellón or Valencia airport.",
       ],
       [
         "Do they need to speak Spanish?",
@@ -177,15 +181,15 @@ export const emails = [
       ],
       [
         "Will college coaches be watching?",
-        "Not at the camp, and we will not pretend otherwise. College coaches see our players every February at the Eture Showcase in Valencia. The camp is how your player meets the program that takes players there, and the footage and the staff's reference go with them.",
+        "Not at the camp, and we will not pretend otherwise. College coaches see our players every February at the Eture Showcase in Valencia. The camp is where your player meets the program that takes players there, and the footage and our staff's reference go with them.",
       ],
       [
-        "Does it commit us to the gap year?",
-        "No. Many camp players go home and carry on with high school. Some, like Isaac, come back for a gap year. That is a separate decision for later.",
+        "Does it commit us to anything after the summer?",
+        "No. Many camp players go home and carry on with high school. Some, like Isaac, come back for a gap year. That is a separate decision, for later, and it is made by both sides.",
       ],
       [
         "And if the soccer goal changes later?",
-        "Then they still come home with something: some Spanish, friends from other states and countries, three weeks of living away from home and a clear idea of what the next level asks. The result is what happens. The outcome is who they become.",
+        "Then they still come home with something that lasts: some Spanish, friends from other states and countries, three weeks of living away from home, and a clear idea of what the next level asks.",
       ],
       [
         "How much is it?",
@@ -193,37 +197,38 @@ export const emails = [
       ],
     ],
     after: [
-      "If your question is not here, the fastest way is a short call. Fifteen minutes, no pressure, and you will know whether the camp makes sense for your player.",
+      "If your question is not here, the best way to answer it is a conversation. It is not a sales call. It is how we get to know your player and how you get to know us. Take your time.",
     ],
     cta: { label: "Book a call", url: LINKS.call },
   },
 
-  // ───────────────────────────── 5 ─────────────────────────────
+  // ─────────────────────── 5 · BELIEF ───────────────────────
   {
     slug: "05-es-para-el",
     week: 5,
-    subject: "Is the camp for your player?",
-    subjectB: "One honest answer",
+    subject: "Your dream does not need a deadline",
+    subjectB: "Hussein's pathway started at the camp",
     preheader:
-      "Four questions, four honest answers. And Hussein's story, in his own words.",
-    eyebrow: "Eture ID Summer Camp · Letter 5 of 5",
-    title: "Is it for your player?",
+      "It needs a pathway. Hussein's started at the ID Summer Camp, in his own words.",
+    eyebrow: "Made in Adversity · Letter 5 of 5",
+    title: "Your dream does not need a deadline. It needs a pathway.",
     body: [
       "Hi {{firstName | there}},",
-      "This is the last letter about the 2027 camp. So let me make it simple.",
-      "**Is the ID Summer Camp for a player who wants a summer holiday in Spain?** No. There are better holidays. This one has two sessions a day.",
-      "**Is it for a senior who has already committed to a college?** Probably not. The camp is built for 9th, 10th and 11th graders, the years when what you do still changes where you end up.",
-      "**Is it for a player whose family wants a scholarship promised in writing?** No. Nobody honest can promise that.",
-      "**Is it for a player who wants to find out how good they really are, away from home, against Spanish football?**",
-      "Yes.",
-      "Talent opens the conversation. Character decides the fit. That is why the application asks about both, and why it works both ways: we choose players, and families choose us.",
-      "Hussein Abdulaziz was that player. He came to the ID Summer Camp, stayed with us for a gap year, and today plays at Tyler Junior College in Texas. He tells it better than I can, in his own words, in a short video [on this page](" +
+      "This is my last letter about the 2027 camp.",
+      "Many of the families we speak to carry the same worry: that if the offers have not arrived yet, it is already too late. That a player's level at 15 or 16 is their ceiling.",
+      "We do not believe that. Talent often needs time, the right environment and someone who believes in it before the results arrive.",
+      { quote: "Believe before they do." },
+      { h: "Hussein's story" },
+      "Hussein Abdulaziz came to the ID Summer Camp. He stayed with us for a gap year in Spain, and today he plays at Tyler Junior College in Texas.",
+      "His pathway did not end at the camp. It started there. He tells it in his own words, in a short video [on this page](" +
         LINKS.landing +
         ").",
-      "His path did not end at the camp. It started there.",
-      "I am not going to send you a countdown or a “last chance” email. The camp has a real limit: one intake and a small squad, and when it is full it closes until 2028. Your player's dream has no deadline. It needs a pathway, and this is a good place to start one.",
-      "One last question, for your player this time. Twenty years from now, would you rather wonder how good you could have been, or know?",
-      "If the answer is know, apply now.",
+      { h: "For the player" },
+      "Imagine yourself twenty years from now, thinking back to this summer. Would you rather wonder how good you could have been, or know?",
+      "If your answer is know, the application is the first step. Fill it in properly: it is the first thing our staff will read about you.",
+      { h: "For the parents" },
+      "Talent opens the conversation. Character decides the fit. That is why the application asks about both, and why the decision goes both ways: Eture and the family choose each other.",
+      "The camp has a real limit, one intake and a small squad, and when it is complete it closes until 2028. Your player's dream has no deadline. It needs a pathway, and this summer is a good place to start one.",
     ],
     box: { title: "The 2027 edition", rows: EDITION },
     cta: { label: "Apply now", url: LINKS.camp },
