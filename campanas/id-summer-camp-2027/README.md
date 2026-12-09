@@ -2,7 +2,20 @@
 
 Cinco cartas, una por semana, a familias de EE. UU. en inglés. Cada una sigue
 el esquema «historia + lección + un enlace» (ver
-[`docs/copywriting/guia-eture.md`](../../docs/copywriting/guia-eture.md)).
+[`docs/copywriting/guia-eture.md`](../../docs/copywriting/guia-eture.md)) y la
+voz de marca de Eture
+([`voz-marca-eture.md`](../../docs/copywriting/voz-marca-eture.md)): una frase
+de marca por carta, nunca un montón de eslóganes.
+
+| Carta | Frase de marca que lleva |
+| --- | --- |
+| 1 | *Identify potential. Build character. Produce talent.* (el camp es «identify», y nos conocemos los dos) |
+| 2 | *Embrace the standard.* |
+| 3 | *Made in Adversity* · *What do you want? What are you willing to do for it?* · *Not for everyone. Built for the committed.* |
+| 4 | Reparto de responsabilidades (Eture / jugador / entrenador universitario decide) · *Talent gets you noticed. Character takes you further.* · *The result is what happens. The outcome is who you become.* |
+| 5 | *Talent opens the conversation. Character decides the fit.* · *Your dream does not need a deadline. It needs a pathway.* · la pregunta de «dentro de veinte años» |
+
+Pie de todas: *Eture Sports · Made in Adversity · We maximize who you are*.
 
 - **Público:** padres y jugadores de 9.º, 10.º y 11.º grado de EE. UU.
 - **Firma:** una persona en primera persona, con el equipo detrás
@@ -76,8 +89,11 @@ Traducción fiel de la versión inglesa, que es la que se envía.
 > el camp fue el primer vistazo: a cómo se enseña el fútbol en España, a
 > vivir fuera de casa, a lo que pide de verdad el siguiente nivel.
 >
-> Eso es el Eture ID Summer Camp. Tres semanas en España para 9.º, 10.º y
-> 11.º grado. **Ven a desarrollarte. Hazte identificar.**
+> En Eture describimos lo que hacemos con tres verbos: identificar el
+> potencial, forjar el carácter, producir talento. El ID Summer Camp es el
+> primero. Tres semanas en España para 9.º, 10.º y 11.º grado, en las que
+> conocemos a tu hijo y él nos conoce a nosotros. **Ven a desarrollarte.
+> Hazte identificar.**
 >
 > Una vez por semana, hasta que se complete el grupo, te escribiré sobre él:
 > cómo es un día allí, lo duro que ningún folleto cuenta, lo que más nos
@@ -115,7 +131,9 @@ Traducción fiel de la versión inglesa, que es la que se envía.
 > con el nombre de Eture. Y los días libres: Valencia, Barcelona y alrededores.
 >
 > Y vuelta a empezar. Tres semanas. Hacia la segunda, algo cambia: dejan de
-> preguntar para qué sirve el ejercicio. Empiezan a verlo.
+> preguntar para qué sirve el ejercicio. Empiezan a verlo. Lo llamamos
+> **embrace the standard**: no es castigo, es preparación. El siguiente nivel
+> tiene un estándar y tres semanas bastan para notar cuál es.
 >
 > El horario completo, las instalaciones y el precio están en el catálogo.
 >
@@ -138,6 +156,9 @@ Traducción fiel de la versión inglesa, que es la que se envía.
 > trofeos. En Vinaròs eso vuelve a cero. A algunos les incomoda. A la mayoría
 > les descubre, por primera vez, lo que valen sin la fama.
 >
+> Nuestro lema es **Made in Adversity**. No es un eslogan para una camiseta.
+> Es lo que pasa el quinto día.
+>
 > Así que, para quién **no** es este camp: para quien quiere unas vacaciones
 > con balón; para la familia que busca una beca garantizada (nadie puede
 > prometerla; si alguien lo hace, aléjate); para el jugador que solo viene
@@ -145,8 +166,13 @@ Traducción fiel de la versión inglesa, que es la que se envía.
 >
 > Es para el de 9.º, 10.º u 11.º que quiere saber, de verdad, cuánto vale y qué
 > le pide el siguiente paso. Y que está dispuesto a pasarlo incómodo tres
-> semanas para averiguarlo. Si es tu hijo, la solicitud lleva unos minutos.
-> Rellénala bien: es lo primero que nuestro staff lee de él.
+> semanas para averiguarlo.
+>
+> Si tu hijo lee por encima de tu hombro, dos preguntas para él, las mismas
+> que hacemos en cada primera llamada: **¿Qué quieres? ¿Y qué estás dispuesto
+> a hacer para conseguirlo?** Si las respuestas salen rápido, la solicitud
+> lleva unos minutos. Rellénala bien: es lo primero que nuestro staff lee de
+> él. No es para todos. Es para los comprometidos.
 >
 > *Botón: Inscribirse en el camp 2027.*
 
@@ -160,15 +186,25 @@ Traducción fiel de la versión inglesa, que es la que se envía.
 > en universidades de EE. UU. desde 2015, y los que lo consiguen suelen tener
 > tres cosas: **vídeo con contexto**, **alguien creíble que los ha visto
 > jugar** y **prueba de que saben vivir fuera de casa**. El camp le da una
-> primera versión real de las tres. No garantiza el resto. Nada lo hace.
+> primera versión real de las tres.
+>
+> Y como sois vosotros quienes decidís, así se reparte el trabajo: **lo
+> nuestro** es el entorno, el entrenamiento, el vídeo y, cuando el nivel está,
+> ponerle delante de la gente adecuada. **Lo suyo** es ganarse ese nivel. **El
+> entrenador universitario** decide a quién recluta. Nadie más, y nadie
+> honesto os dirá otra cosa. El talento hace que te vean; el carácter te lleva
+> más lejos.
 >
 > Preguntas de padres: ¿quién los cuida? (nuestro staff, todo el tiempo;
 > alojamiento, transporte y seguro incluidos; recogida en Barcelona,
 > Castellón o Valencia) · ¿necesita hablar español? (no; se entrena en inglés
 > y hay clases de iniciación) · ¿habrá entrenadores universitarios mirando?
 > (en el camp no, y no lo vamos a disfrazar: los ven cada febrero en el
-> Showcase de Valencia) · ¿obliga al gap year? (no) · ¿cuánto cuesta? (en el
-> catálogo; todo incluido).
+> Showcase de Valencia) · ¿obliga al gap year? (no) · ¿y si luego cambia el
+> objetivo deportivo? (vuelve con algo de español, amigos de otros estados y
+> países, tres semanas viviendo fuera y una idea clara de lo que pide el
+> siguiente nivel: el resultado es lo que pasa; el desenlace es en quién se
+> convierte) · ¿cuánto cuesta? (en el catálogo; todo incluido).
 >
 > Si tu pregunta no está, lo más rápido es una llamada de quince minutos.
 >
@@ -185,12 +221,23 @@ Traducción fiel de la versión inglesa, que es la que se envía.
 >
 > Sí.
 >
+> El talento abre la conversación; el carácter decide el encaje. Por eso la
+> solicitud pregunta por las dos cosas, y por eso funciona en los dos
+> sentidos: nosotros elegimos jugadores y las familias nos eligen a nosotros.
+>
 > Hussein Abdulaziz era ese jugador. Vino al camp, se quedó un gap year y hoy
 > juega en Tyler Junior College, en Texas. Lo cuenta él mejor que yo, en un
 > vídeo corto.
 >
-> No te voy a mandar una cuenta atrás ni un «última oportunidad». Hay una
-> sola convocatoria y el grupo es pequeño. Cuando se llena, se cierra, y el
-> siguiente es en 2028. Si tu hijo es el de la cuarta pregunta, inscríbete.
+> Su camino no terminó en el camp. Empezó allí.
+>
+> No te voy a mandar una cuenta atrás ni un «última oportunidad». El camp
+> tiene un límite real: una sola convocatoria y un grupo pequeño; cuando se
+> llena, se cierra hasta 2028. El sueño de tu hijo no tiene fecha límite.
+> Necesita un camino, y este es un buen sitio para empezarlo.
+>
+> Una última pregunta, esta vez para él: dentro de veinte años, ¿prefieres
+> preguntarte lo bueno que podrías haber sido, o saberlo? Si la respuesta es
+> saberlo, inscríbete.
 >
 > *Botón: Inscribirse ya.*

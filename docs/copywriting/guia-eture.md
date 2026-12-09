@@ -11,6 +11,10 @@ cabe cuando escribimos a padres y a jugadores menores de edad.
 | *Storytelling salvaje* (2024) | `isra-bravo-storytelling-salvaje.md` |
 | *El libro de copywriting* (2023) | Solo tenemos la muestra (cap. 1, «Vender tarado»): resumida abajo |
 
+**La voz propia de Eture manda sobre los libros:** ver
+[`voz-marca-eture.md`](voz-marca-eture.md) (filosofía de marca y manual de
+ventas). Isra Bravo da la técnica; la marca da qué decimos y cómo.
+
 ## Lo que sí hacemos
 
 1. **Una historia, una lección, un enlace.** El email como un programa de

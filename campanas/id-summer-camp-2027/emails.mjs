@@ -66,7 +66,7 @@ export const emails = [
       "After his second summer he stayed with us for a gap year in Spain.",
       "Today he is on the roster at **Northwestern University. NCAA Division I.**",
       "I am not going to tell you the camp got him there. Isaac got himself there. What the camp gave him was the first look: at how football is taught in Spain, at living away from home, at what the next level actually asks of a player.",
-      "That is what the Eture ID Summer Camp is. Three weeks in Spain for 9th, 10th and 11th graders. **Come and develop. Get identified.**",
+      "At Eture we describe our work in three verbs: identify potential, build character, produce talent. The ID Summer Camp is the first one. Three weeks in Spain for 9th, 10th and 11th graders, where we get to know your player, and your player gets to know us. **Come and develop. Get identified.**",
       "Once a week, until the squad is full, I will write to you about it. What a day there looks like. The hard parts no brochure mentions. The questions parents ask us most. If that is not for you, the link to unsubscribe is at the bottom, and no hard feelings.",
     ],
     box: { title: "The 2027 edition", rows: EDITION },
@@ -95,6 +95,7 @@ export const emails = [
       "And on free days: Valencia, Barcelona, the coast around them.",
       "Then you do it again. For three weeks.",
       "By the second week something changes. Players stop asking what the drill is for. They start seeing it.",
+      "We have a name for that: **embrace the standard**. It is not punishment, it is preparation. The next level has a standard, and three weeks is long enough to feel what it is.",
       "The full daily schedule, the facilities and the pricing are in the program catalog. Ask for it and it lands in your inbox.",
     ],
     box: {
@@ -126,6 +127,7 @@ export const emails = [
       "**One: it is hot.** July on the Spanish coast is July on the Spanish coast. We train around the heat, we hydrate, we rest when the town rests. But your player will sweat more than they ever have on a pitch.",
       "**Two: the training is hard.** Two sessions a day, for three weeks. Around day four, most players hit a wall. Legs heavy, head full. That is normal. What they do on day five is the interesting part.",
       "**Three: nobody here knows who they are.** Back home your player might be the captain, the one with the trophies, the name every coach in the league knows. In Vinaròs that resets to zero. For some players that is uncomfortable. For most, it is the first time they find out what they are worth without the reputation.",
+      "Our motto is **Made in Adversity**. It is not a slogan for a shirt. It is what happens on day five.",
       "So let me be clear about who this camp is not for.",
       [
         "It is not for a player who wants a holiday with a ball.",
@@ -133,7 +135,9 @@ export const emails = [
         "And it is not for a player who is only coming because their parents want them to.",
       ],
       "It is for a 9th, 10th or 11th grader who wants to know, honestly, how good they are and what the next step asks of them. And who is willing to be uncomfortable for three weeks to find out.",
-      "If that is your player, the application takes a few minutes. Fill it in properly: it is the first thing our staff reads about them.",
+      "If your player is reading over your shoulder, here are two questions for them. They are the same two we ask on every first call. **What do you want? And what are you willing to do for it?**",
+      "If the answers come quickly, the application takes a few minutes. Fill it in properly: it is the first thing our staff reads about them.",
+      "Not for everyone. Built for the committed.",
     ],
     cta: { label: "Apply for the 2027 camp", url: LINKS.camp },
   },
@@ -157,7 +161,9 @@ export const emails = [
       "**Footage with context.** Not a highlight reel from a local tournament, but matches against good opposition, in a setting a college coach recognises.",
       "**Someone credible who has seen them play** and can say so.",
       "**Proof they can live away from home.** Coaches recruit people, not just players.",
-      "The ID Summer Camp gives your player a first, real version of all three. It does not guarantee the rest. Nothing does.",
+      "The ID Summer Camp gives your player a first, real version of all three. And since you are the one deciding, here is how the work is split.",
+      "**Our part** is the environment, the coaching, the footage and, when the level is there, putting your player in front of the right people. **Your player's part** is to earn that level. **The college coach** decides who they recruit. Nobody else does, and nobody honest will tell you otherwise.",
+      "Talent gets a player noticed. Character takes them further.",
       "This is the letter for parents, so here are the questions you ask us most.",
     ],
     faq: [
@@ -176,6 +182,10 @@ export const emails = [
       [
         "Does it commit us to the gap year?",
         "No. Many camp players go home and carry on with high school. Some, like Isaac, come back for a gap year. That is a separate decision for later.",
+      ],
+      [
+        "And if the soccer goal changes later?",
+        "Then they still come home with something: some Spanish, friends from other states and countries, three weeks of living away from home and a clear idea of what the next level asks. The result is what happens. The outcome is who they become.",
       ],
       [
         "How much is it?",
@@ -206,11 +216,14 @@ export const emails = [
       "**Is it for a player whose family wants a scholarship promised in writing?** No. Nobody honest can promise that.",
       "**Is it for a player who wants to find out how good they really are, away from home, against Spanish football?**",
       "Yes.",
+      "Talent opens the conversation. Character decides the fit. That is why the application asks about both, and why it works both ways: we choose players, and families choose us.",
       "Hussein Abdulaziz was that player. He came to the ID Summer Camp, stayed with us for a gap year, and today plays at Tyler Junior College in Texas. He tells it better than I can, in his own words, in a short video [on this page](" +
         LINKS.landing +
         ").",
-      "I am not going to send you a countdown or a “last chance” email. There is only one intake, and the squad is small. When it is full, the camp closes, and the next one is in 2028.",
-      "If your player is the one in the fourth question, apply now.",
+      "His path did not end at the camp. It started there.",
+      "I am not going to send you a countdown or a “last chance” email. The camp has a real limit: one intake and a small squad, and when it is full it closes until 2028. Your player's dream has no deadline. It needs a pathway, and this is a good place to start one.",
+      "One last question, for your player this time. Twenty years from now, would you rather wonder how good you could have been, or know?",
+      "If the answer is know, apply now.",
     ],
     box: { title: "The 2027 edition", rows: EDITION },
     cta: { label: "Apply now", url: LINKS.camp },

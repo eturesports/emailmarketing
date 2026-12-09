@@ -150,7 +150,7 @@ ${section(
 
 <tr><td class="pad" style="padding:8px 32px 28px 32px;">
   <p style="margin:0;font-family:${FONT};font-size:13px;line-height:1.5;color:#86868b;">
-    Eture Sports · The Soccer Company · Since 2015<br>
+    Eture Sports · Made in Adversity · We maximize who you are<br>
     <a href="https://www.eturesports.com" style="color:#9f1b20;text-decoration:none;">eturesports.com</a>
   </p>
 </td></tr>
