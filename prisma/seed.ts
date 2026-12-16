@@ -6,6 +6,9 @@
  *   npm run db:seed
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
@@ -19,7 +22,17 @@ const LISTS = [
 
 const BASE_STYLE = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#111827;max-width:600px;margin:0 auto;";
 
+/** Los correos de la newsletter viven como ficheros en `emails/`. */
+const email = (file: string): string => readFileSync(join(process.cwd(), "emails", file), "utf8");
+
 const TEMPLATES = [
+  {
+    name: "MSOC 01 · What is Eture?",
+    category: "Newsletter",
+    subject: "What is Eture? Your pathway from Spain to college soccer",
+    previewText: "Who we are, our programs in Spain and how we help players and families reach college soccer.",
+    html: email("01-what-is-eture.html"),
+  },
   {
     name: "Newsletter mensual",
     category: "Newsletter",
