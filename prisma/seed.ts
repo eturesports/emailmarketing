@@ -29,8 +29,8 @@ const TEMPLATES = [
   {
     name: "MSOC 01 · What is Eture?",
     category: "Newsletter",
-    subject: "What is Eture? Your pathway from Spain to college soccer",
-    previewText: "Who we are, our programs in Spain and how we help players and families reach college soccer.",
+    subject: "What is Eture? A pathway from Spain to college soccer",
+    previewText: "How the pathway works, where you would live and train, and what we can and cannot promise.",
     html: email("01-what-is-eture.html"),
   },
   {
