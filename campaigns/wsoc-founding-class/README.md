@@ -42,5 +42,5 @@ Una campaña por idioma, cada una con su lista.
   femenino (más de 1.000 programas NCAA, más de 340 en División I) son las que
   publica wsoc.eturesports.com.
 - El correo 4 va firmado por Jaime y Ximo Miralles: necesita su visto bueno.
-- Ningún correo nombra la temporada ni la fecha de inicio: la web dice que se
-  confirma con admisiones.
+- La primera promoción es la de la temporada 2027–28 (confirmado por el
+  negocio). Ningún correo da fecha de inicio: se confirma con admisiones.

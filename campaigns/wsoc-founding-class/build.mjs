@@ -207,20 +207,20 @@ const EMAILS = {
       file: "1-one-season",
       when: "Day 0 · everyone",
       subject: "One season in Spain to find out how far you can go",
-      pre: "Eture Women's Soccer opens in Valencia. The first class is deliberately small.",
+      pre: "Eture Women's Soccer opens in Valencia for the 2027–28 season. The first class is deliberately small.",
       html: (l) =>
         branded({
           lang: "en",
           title: "Eture Women's Soccer",
-          pre: "Eture Women's Soccer opens in Valencia. The first class is deliberately small.",
+          pre: "Eture Women's Soccer opens in Valencia for the 2027–28 season. The first class is deliberately small.",
           image: "ws-culture-bg.jpg",
           imageAlt: "Eture Women's Soccer players training in Valencia",
           body: [
-            eyebrow("Eture Women's Soccer · Valencia, Spain"),
+            eyebrow("Eture Women's Soccer · Valencia, Spain · Season 2027–28"),
             h1("One season to find out how far you can go"),
             p("Hi {{firstName | there}},"),
             p(
-              "Eture Women's Soccer is a full season in Valencia for players who want an honest answer to one question: how far can my game actually go?",
+              "Eture Women's Soccer is a full season in Valencia, starting with 2027–28, for players who want an honest answer to one question: how far can my game actually go?",
             ),
             p(
               "You live at the Eture residence, train every morning with our staff and compete with a Spanish club matched to your level. By the end of the season you know where you stand: a pathway into the professional game in Europe, or U.S. college soccer from a stronger position.",
@@ -237,7 +237,7 @@ const EMAILS = {
               "You are finishing high school and you would rather raise your level for a year than arrive at college as the player you were at seventeen. Compete a full Spanish season, then choose from a stronger position.",
             ),
             p(
-              "This is the founding class, and it is deliberately small. The quickest way to find out whether it fits you is a call with admissions: bring your questions, and your parents.",
+              "This is the founding class, for the 2027–28 season, and it is deliberately small. The quickest way to find out whether it fits you is a call with admissions: bring your questions, and your parents.",
             ),
             button(l("call", "e1-button"), "Talk to admissions"),
             p(`Or ${textLink(l("program", "e1-link"), "read about the program first")}.`),
@@ -347,7 +347,7 @@ const EMAILS = {
               "So we will be straight with you. We do not offer false promises or guarantees. Nobody can promise a club, or minutes. What we can offer is a real season: daily training, a Spanish club, people who work in the professional game watching you, and an honest assessment at the end.",
             ),
             p(
-              "The first class of Eture Women's Soccer in Valencia is deliberately small, for High School and Gap Year players. It is not for everyone. It is built for the committed.",
+              "The first class of Eture Women's Soccer in Valencia, for the 2027–28 season, is deliberately small. It is open to High School and Gap Year players. It is not for everyone. It is built for the committed.",
             ),
             p(
               `If that sounds like you, or like your daughter, reply to this email or ${textLink(l("call", "e4-link"), "book a call with admissions")}.`,
@@ -363,20 +363,20 @@ const EMAILS = {
       file: "1-una-temporada",
       when: "Día 0 · a todos",
       subject: "Una temporada en España para saber hasta dónde puedes llegar",
-      pre: "Eture Women's Soccer abre en Valencia. La primera promoción es pequeña a propósito.",
+      pre: "Eture Women's Soccer abre en Valencia en la temporada 2027–28. La primera promoción es pequeña a propósito.",
       html: (l) =>
         branded({
           lang: "es",
           title: "Eture Women's Soccer",
-          pre: "Eture Women's Soccer abre en Valencia. La primera promoción es pequeña a propósito.",
+          pre: "Eture Women's Soccer abre en Valencia en la temporada 2027–28. La primera promoción es pequeña a propósito.",
           image: "ws-culture-bg.jpg",
           imageAlt: "Jugadoras de Eture Women's Soccer entrenando en Valencia",
           body: [
-            eyebrow("Eture Women's Soccer · Valencia, España"),
+            eyebrow("Eture Women's Soccer · Valencia, España · Temporada 2027–28"),
             h1("Una temporada para saber hasta dónde puedes llegar"),
             p("Hola, {{firstName | ¿qué tal?}}"),
             p(
-              "Eture Women's Soccer es una temporada completa en Valencia para jugadoras que quieren una respuesta honesta a una pregunta: ¿hasta dónde puede llegar mi fútbol?",
+              "Eture Women's Soccer es una temporada completa en Valencia, a partir de la 2027–28, para jugadoras que quieren una respuesta honesta a una pregunta: ¿hasta dónde puede llegar mi fútbol?",
             ),
             p(
               "Vives en la residencia de Eture, entrenas cada mañana con nuestro cuerpo técnico y compites con un club español de tu nivel. Al acabar la temporada sabes dónde estás: un camino hacia el fútbol profesional en Europa, o el fútbol universitario en Estados Unidos desde una posición más fuerte.",
@@ -393,7 +393,7 @@ const EMAILS = {
               "Terminas el bachillerato y prefieres subir tu nivel durante un año antes que llegar a la universidad siendo la jugadora que eras a los diecisiete. Compites una temporada española completa y después eliges desde una posición más fuerte.",
             ),
             p(
-              "Es la primera promoción y es pequeña a propósito. La forma más rápida de saber si encaja contigo es una llamada con admisiones: trae tus preguntas, y a tus padres.",
+              "Es la primera promoción, la de la temporada 2027–28, y es pequeña a propósito. La forma más rápida de saber si encaja contigo es una llamada con admisiones: trae tus preguntas, y a tus padres.",
             ),
             button(l("call", "e1-button"), "Habla con admisiones"),
             p(`O ${textLink(l("program", "e1-link"), "lee antes sobre el programa")}.`),
@@ -502,7 +502,7 @@ const EMAILS = {
               "Por eso te hablamos claro. No ofrecemos falsas promesas ni garantías. Nadie puede prometer un club, ni minutos. Lo que sí podemos ofrecer es una temporada de verdad: entrenamiento diario, un club español, gente del fútbol profesional viéndote jugar y una valoración honesta al final.",
             ),
             p(
-              "La primera promoción de Eture Women's Soccer en Valencia es pequeña a propósito, para jugadoras de High School y Gap Year. No es para todo el mundo. Está hecha para las que se comprometen.",
+              "La primera promoción de Eture Women's Soccer en Valencia, la de la temporada 2027–28, es pequeña a propósito. Está abierta a jugadoras de High School y Gap Year. No es para todo el mundo. Está hecha para las que se comprometen.",
             ),
             p(
               `Si te reconoces ahí, o reconoces a tu hija, responde a este correo o ${textLink(l("call", "e4-link"), "reserva una llamada con admisiones")}.`,
