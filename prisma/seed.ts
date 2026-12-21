@@ -30,7 +30,7 @@ const TEMPLATES = [
     name: "MSOC 01 · What is Eture?",
     category: "Newsletter",
     subject: "What is Eture? A pathway from Spain to college soccer",
-    previewText: "Who we are, why it is a pathway and the four ways in.",
+    previewText: "Who we are, why it is a pathway and the five ways in.",
     html: email("01-what-is-eture.html"),
   },
   {
