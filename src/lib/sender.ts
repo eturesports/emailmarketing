@@ -1,4 +1,4 @@
-import type { Campaign, Contact, Recipient, Sender, SequenceStep, User } from "@prisma/client";
+import type { Campaign, Contact, Sender, SequenceStep, User } from "@prisma/client";
 import { prisma } from "./db";
 import {
   CAMPAIGN_STATUS,
@@ -6,15 +6,33 @@ import {
   EVENT_TYPE,
   RECIPIENT_STATUS,
   SEQUENCE_CONDITION,
+  TRANSPORT,
 } from "./constants";
 import { GoogleAuthError, describeError } from "./google";
 import { classifyGmailError } from "./gmail";
 import { ResendError, classifyResendError } from "./resend";
 import { buildMergeContext, htmlToPlainText, renderTemplate } from "./merge";
 import { oneClickUnsubscribeUrl, prepareHtmlForSend } from "./tracking";
-import { openTransport, transportReadiness, type SendContext, type SenderWithUser } from "./transport";
-import { getCapacity, quotaKeyFor, recordSend, type SenderCapacity } from "./quota";
-import { getTrackingBaseUrl } from "./settings";
+import { openTransport, transportOf, transportReadiness, type SenderWithUser } from "./transport";
+import { getCapacity, quotaKeyFor, recordSend } from "./quota";
+import { getMailIdentity, getTrackingBaseUrl } from "./settings";
+import {
+  INITIAL_STEP_KEY,
+  allowanceForThisPass,
+  finalizeIfComplete,
+  messageIdFor,
+  pause,
+  pickSlot,
+  renderForContact,
+  type ProcessResult,
+  type QueuedMessage,
+  type Slot,
+} from "./campaign-core";
+import { processResendCampaign } from "./resend-campaign";
+import { CONSENT_FILTER, hasConsent } from "./consent";
+import { isWithinWindow, nextWindowStart } from "./send-window";
+import { withWorkerLock } from "./lock";
+import { formatDateTime } from "./utils";
 import { VERIFICATION } from "./verify";
 import { env } from "./env";
 
@@ -36,27 +54,6 @@ import { env } from "./env";
  */
 
 const MAX_ATTEMPTS = 3;
-const INITIAL_STEP_KEY = "initial";
-
-/** Dominio con el que se firman los Message-ID que generamos. */
-function messageDomain(): string {
-  try {
-    return new URL(env.appUrl).hostname;
-  } catch {
-    return "eturesports.com";
-  }
-}
-
-/**
- * Message-ID determinista de un envío.
- *
- * Al derivarse del identificador de la fila no hace falta guardarlo: un
- * seguimiento puede reconstruir el del mensaje original para responder en el
- * mismo hilo, y eso funciona con cualquier transporte, no sólo con Gmail.
- */
-export function messageIdFor(recipientId: string): string {
-  return `<${recipientId}@${messageDomain()}>`;
-}
 
 // --- Materialización de la cola ---------------------------------------------
 
@@ -65,15 +62,20 @@ export type BuildQueueResult = {
   skippedUnsubscribed: number;
   skippedBounced: number;
   skippedInvalid: number;
+  /** Sin origen o fecha de permiso. */
+  skippedNoConsent: number;
   alreadyQueued: number;
   total: number;
 };
 
+const INSERT_CHUNK = 1000;
+
 /**
  * Crea el envío inicial para cada contacto de las listas de la campaña.
  *
- * Es idempotente: se puede llamar varias veces (por ejemplo si se añade una
- * lista a un borrador) y sólo añade los que faltan.
+ * Es idempotente. Además de añadir los que faltan, **retira** de la cola a quien
+ * ya no está en las listas elegidas: si no, quitar una lista de un borrador
+ * seguiría enviando a sus contactos.
  */
 export async function buildQueue(campaignId: string): Promise<BuildQueueResult> {
   const campaign = await prisma.campaign.findUnique({
@@ -82,22 +84,17 @@ export async function buildQueue(campaignId: string): Promise<BuildQueueResult> 
   });
   if (!campaign) throw new Error("La campaña no existe.");
 
-  const listIds = campaign.lists.map((entry) => entry.listId);
-  if (listIds.length === 0) {
-    return { added: 0, skippedUnsubscribed: 0, skippedBounced: 0, skippedInvalid: 0, alreadyQueued: 0, total: 0 };
-  }
+  const inLists = { memberships: { some: { listId: { in: campaign.lists.map((entry) => entry.listId) } } } };
 
-  // Un contacto que esté en varias listas de la campaña recibe un solo correo:
-  // el distinct sobre contactId lo garantiza.
-  const memberships = await prisma.listMembership.findMany({
-    where: { listId: { in: listIds } },
-    select: { contactId: true },
-    distinct: ["contactId"],
+  await prisma.recipient.deleteMany({
+    where: { campaignId, stepKey: INITIAL_STEP_KEY, status: RECIPIENT_STATUS.PENDING, NOT: { contact: inLists } },
   });
 
+  // Un contacto que esté en varias listas recibe un solo correo: se buscan
+  // contactos, no pertenencias.
   const contacts = await prisma.contact.findMany({
-    where: { id: { in: memberships.map((entry) => entry.contactId) } },
-    select: { id: true, status: true, verification: true },
+    where: inLists,
+    select: { id: true, status: true, verification: true, consentSource: true, consentAt: true },
   });
 
   const existing = await prisma.recipient.findMany({
@@ -106,47 +103,42 @@ export async function buildQueue(campaignId: string): Promise<BuildQueueResult> 
   });
   const alreadyQueuedIds = new Set(existing.map((entry) => entry.contactId));
 
-  let skippedUnsubscribed = 0;
-  let skippedBounced = 0;
-  let skippedInvalid = 0;
-  let alreadyQueued = 0;
+  const result: BuildQueueResult = {
+    added: 0,
+    skippedUnsubscribed: 0,
+    skippedBounced: 0,
+    skippedInvalid: 0,
+    skippedNoConsent: 0,
+    alreadyQueued: 0,
+    total: 0,
+  };
   const toCreate: string[] = [];
 
   for (const contact of contacts) {
-    if (alreadyQueuedIds.has(contact.id)) {
-      alreadyQueued += 1;
-      continue;
-    }
-    if (contact.status === CONTACT_STATUS.UNSUBSCRIBED || contact.status === CONTACT_STATUS.COMPLAINED) {
-      skippedUnsubscribed += 1;
-      continue;
-    }
-    if (contact.status === CONTACT_STATUS.BOUNCED) {
-      skippedBounced += 1;
-      continue;
-    }
-    // Las direcciones que ya se comprobaron y no son válidas se quedan fuera:
-    // enviarles sólo produce rebotes, y cada rebote daña la reputación del
-    // dominio para todos los demás envíos.
-    if (contact.verification === VERIFICATION.INVALID) {
-      skippedInvalid += 1;
-      continue;
-    }
-    toCreate.push(contact.id);
+    if (alreadyQueuedIds.has(contact.id)) result.alreadyQueued += 1;
+    else if (contact.status === CONTACT_STATUS.BOUNCED) result.skippedBounced += 1;
+    else if (contact.status !== CONTACT_STATUS.SUBSCRIBED) result.skippedUnsubscribed += 1;
+    else if (!hasConsent(contact)) result.skippedNoConsent += 1;
+    // Enviar a una dirección que ya se sabe mala sólo produce rebotes, y cada
+    // rebote daña la reputación del dominio para todos los demás.
+    else if (contact.verification === VERIFICATION.INVALID) result.skippedInvalid += 1;
+    else toCreate.push(contact.id);
   }
 
-  if (toCreate.length > 0) {
-    // Ya se han descartado los que estaban en cola, así que no hace falta
-    // `skipDuplicates` (que además SQLite no soporta).
-    await prisma.recipient.createMany({
-      data: toCreate.map((contactId) => ({ campaignId, contactId, stepKey: INITIAL_STEP_KEY })),
+  for (let start = 0; start < toCreate.length; start += INSERT_CHUNK) {
+    const { count } = await prisma.recipient.createMany({
+      data: toCreate
+        .slice(start, start + INSERT_CHUNK)
+        .map((contactId) => ({ campaignId, contactId, stepKey: INITIAL_STEP_KEY })),
+      skipDuplicates: true,
     });
+    result.added += count;
   }
 
-  const total = await prisma.recipient.count({ where: { campaignId, stepKey: INITIAL_STEP_KEY } });
-  await prisma.campaign.update({ where: { id: campaignId }, data: { totalRecipients: total } });
+  result.total = await prisma.recipient.count({ where: { campaignId, stepKey: INITIAL_STEP_KEY } });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { totalRecipients: result.total } });
 
-  return { added: toCreate.length, skippedUnsubscribed, skippedBounced, skippedInvalid, alreadyQueued, total };
+  return result;
 }
 
 // --- Secuencias de seguimiento ----------------------------------------------
@@ -181,21 +173,22 @@ export async function scheduleFollowUps(campaignId?: string): Promise<FollowUpRe
         status: RECIPIENT_STATUS.SENT,
         sentAt: { lte: dueBefore },
         unsubscribedAt: null,
-        contact: { status: CONTACT_STATUS.SUBSCRIBED },
+        bouncedAt: null,
+        contact: { status: CONTACT_STATUS.SUBSCRIBED, ...CONSENT_FILTER },
         follow: { none: { stepId: step.id } },
+        ...conditionFilter(step.condition),
       },
-      select: { id: true, contactId: true, senderId: true, firstOpenedAt: true, clickCount: true },
+      select: { id: true, contactId: true, senderId: true },
       take: 5000,
     });
 
-    const eligible = roots.filter((root) => matchesCondition(step.condition, root));
-    if (eligible.length === 0) {
+    if (roots.length === 0) {
       results.push({ campaignId: step.campaignId, stepId: step.id, created: 0 });
       continue;
     }
 
     await prisma.recipient.createMany({
-      data: eligible.map((root) => ({
+      data: roots.map((root) => ({
         campaignId: step.campaignId,
         contactId: root.contactId,
         stepId: step.id,
@@ -207,26 +200,19 @@ export async function scheduleFollowUps(campaignId?: string): Promise<FollowUpRe
         senderId: step.senderId ?? root.senderId,
         availableAt: new Date(),
       })),
+      skipDuplicates: true,
     });
 
-    results.push({ campaignId: step.campaignId, stepId: step.id, created: eligible.length });
+    results.push({ campaignId: step.campaignId, stepId: step.id, created: roots.length });
   }
 
   return results;
 }
 
-function matchesCondition(
-  condition: string,
-  root: { firstOpenedAt: Date | null; clickCount: number },
-): boolean {
-  switch (condition) {
-    case SEQUENCE_CONDITION.NO_OPEN:
-      return root.firstOpenedAt === null;
-    case SEQUENCE_CONDITION.NO_CLICK:
-      return root.clickCount === 0;
-    default:
-      return true;
-  }
+function conditionFilter(condition: string): { firstOpenedAt?: null; clickCount?: number } {
+  if (condition === SEQUENCE_CONDITION.NO_OPEN) return { firstOpenedAt: null };
+  if (condition === SEQUENCE_CONDITION.NO_CLICK) return { clickCount: 0 };
+  return {};
 }
 
 // --- Grupo de remitentes -----------------------------------------------------
@@ -295,101 +281,10 @@ export async function getPoolCapacity(campaignId: string): Promise<PoolCapacity>
   };
 }
 
-// --- Ritmo de envío ----------------------------------------------------------
-
-/**
- * Cuántos correos caben en esta pasada sin superar el ritmo por hora de la
- * campaña. Enviar 2.000 correos en dos minutos es la forma más rápida de que el
- * proveedor limite las cuentas, aunque quede cuota de sobra.
- */
-async function allowanceForThisPass(campaign: Campaign, batchSize: number): Promise<number> {
-  const oneHourAgo = new Date(Date.now() - 3_600_000);
-
-  const sentLastHour = await prisma.recipient.count({
-    where: { campaignId: campaign.id, status: RECIPIENT_STATUS.SENT, sentAt: { gte: oneHourAgo } },
-  });
-
-  return Math.max(0, Math.min(batchSize, campaign.sendRatePerHour - sentLastHour));
-}
-
-// --- Renderizado -------------------------------------------------------------
-
-export type RenderedEmail = {
-  subject: string;
-  html: string;
-  text: string;
-};
-
-/**
- * Aplica etiquetas de combinación, pie de baja y seguimiento a un mensaje.
- *
- * Un paso de secuencia sin asunto propio hereda el de la campaña con el prefijo
- * «Re:», que es lo que hace que el destinatario lo lea como continuación y no
- * como un correo nuevo.
- */
-export function renderForContact(
-  campaign: Pick<Campaign, "id" | "subject" | "html" | "trackOpens" | "trackClicks" | "includeUnsubscribe">,
-  contact: Contact,
-  trackingId: string,
-  senderName: string,
-  step?: Pick<SequenceStep, "subject" | "html"> | null,
-  trackingBase?: string,
-): RenderedEmail {
-  const context = buildMergeContext(contact);
-
-  const rawSubject = step
-    ? step.subject.trim() || `Re: ${campaign.subject}`
-    : campaign.subject;
-  const rawHtml = step ? step.html : campaign.html;
-
-  // El asunto es texto plano, así que no se escapa; el HTML sí, para que el
-  // valor de un campo no pueda inyectar marcado.
-  const subject = renderTemplate(rawSubject, context);
-  const bodyHtml = renderTemplate(rawHtml, context, { escape: true });
-
-  const html = prepareHtmlForSend({
-    html: bodyHtml,
-    trackingId,
-    campaignId: campaign.id,
-    unsubscribeToken: contact.unsubscribeToken,
-    senderName,
-    trackOpens: campaign.trackOpens,
-    trackClicks: campaign.trackClicks,
-    includeUnsubscribe: campaign.includeUnsubscribe,
-    base: trackingBase,
-  });
-
-  return { subject, html, text: htmlToPlainText(html) };
-}
+export const MIXED_SENDERS_MESSAGE =
+  "Una campaña no puede mezclar remitentes de Google y de Resend. Deja sólo los de una vía.";
 
 // --- Procesado de la cola ----------------------------------------------------
-
-export type ProcessResult = {
-  campaignId: string;
-  processed: number;
-  sent: number;
-  failed: number;
-  stopped?: "quota" | "rate" | "empty" | "auth" | "done";
-  message?: string;
-  /** Cuántos correos ha puesto cada remitente en esta pasada. */
-  perSender?: Record<string, number>;
-};
-
-/** Estado de un remitente durante una pasada. */
-export type Slot = {
-  capacity: SenderCapacity;
-  sender: SenderWithUser;
-  remaining: number;
-  context: SendContext | null;
-  disabled: boolean;
-  sent: number;
-};
-
-type QueuedMessage = Recipient & {
-  contact: Contact;
-  step: SequenceStep | null;
-  root: { id: string; gmailThreadId: string | null } | null;
-};
 
 /**
  * ¿Sigue esta campaña necesitando pasadas del worker?
@@ -397,21 +292,40 @@ type QueuedMessage = Recipient & {
  * Una campaña marcada como enviada puede tener seguimientos pendientes días
  * después, así que el estado por sí solo no basta.
  */
+const UNFINISHED = [RECIPIENT_STATUS.PENDING, RECIPIENT_STATUS.SENDING];
+
 async function shouldProcess(campaign: Campaign): Promise<boolean> {
   if (campaign.status === CAMPAIGN_STATUS.SENDING) return true;
   if (campaign.status !== CAMPAIGN_STATUS.SENT) return false;
 
   const pending = await prisma.recipient.count({
-    where: { campaignId: campaign.id, status: RECIPIENT_STATUS.PENDING },
+    where: { campaignId: campaign.id, status: { in: UNFINISHED } },
   });
   return pending > 0;
 }
 
-/**
- * Envía como mucho `batchSize` mensajes pendientes de una campaña, repartidos
- * entre sus remitentes.
- */
+/** Tiempo de envío de una acción del panel (su función dura 60 s como mucho). */
+const ACTION_BUDGET_MS = 25_000;
+/** Tiempo de envío de una pasada del cron (su función dura 300 s como mucho). */
+const PASS_BUDGET_MS = 220_000;
+
+/** Primera tanda al pulsar «Enviar». Si ya hay una pasada en marcha, lo recoge la siguiente. */
 export async function processCampaign(campaignId: string, batchSize = env.cronBatchSize): Promise<ProcessResult> {
+  const result = await withWorkerLock(ACTION_BUDGET_MS, (deadline) => processLocked(campaignId, batchSize, deadline));
+  return (
+    result ?? {
+      campaignId,
+      processed: 0,
+      sent: 0,
+      failed: 0,
+      stopped: "busy",
+      message: "Hay otro envío en marcha. Esta campaña empezará en la próxima pasada, en unos minutos.",
+    }
+  );
+}
+
+/** Vacía la cola de una campaña dentro de una pasada que ya tiene el cerrojo. */
+async function processLocked(campaignId: string, batchSize: number, deadline: number): Promise<ProcessResult> {
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
 
   if (!campaign) throw new Error("La campaña no existe.");
@@ -423,6 +337,20 @@ export async function processCampaign(campaignId: string, batchSize = env.cronBa
   if (senders.length === 0) {
     await pause(campaignId, "La campaña no tiene ningún remitente disponible.");
     return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "auth" };
+  }
+
+  const resendCount = senders.filter((sender) => transportOf(sender) === TRANSPORT.RESEND).length;
+  if (resendCount > 0 && resendCount < senders.length) {
+    await pause(campaignId, MIXED_SENDERS_MESSAGE);
+    return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "auth", message: MIXED_SENDERS_MESSAGE };
+  }
+
+  const outsideHours = campaign.businessHoursOnly && !isWithinWindow();
+  if (resendCount > 0) return processResendCampaign(campaign, senders, { deadline, outsideHours });
+
+  if (outsideHours) {
+    const message = `Fuera del horario de Estados Unidos. Sigue el ${formatDateTime(nextWindowStart())}.`;
+    return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "window", message };
   }
 
   const capacities = await getCapacity(senders);
@@ -482,7 +410,7 @@ export async function processCampaign(campaignId: string, batchSize = env.cronBa
     },
     // Los envíos iniciales primero: un seguimiento nunca debe adelantar al
     // mensaje que lo origina.
-    orderBy: [{ stepKey: "asc" }, { id: "asc" }],
+    orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { id: "asc" }],
     take: limit,
   })) as QueuedMessage[];
 
@@ -493,7 +421,7 @@ export async function processCampaign(campaignId: string, batchSize = env.cronBa
 
   // La base de los enlaces se resuelve una vez por lote, no por correo: es una
   // consulta a los ajustes y no cambia a mitad de pasada.
-  const trackingBase = await getTrackingBaseUrl();
+  const [trackingBase, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
 
   let sent = 0;
   let failed = 0;
@@ -501,13 +429,14 @@ export async function processCampaign(campaignId: string, batchSize = env.cronBa
 
   try {
     for (const message of pending) {
+      if (Date.now() >= deadline) break;
       const contact = message.contact;
 
       // El contacto pudo darse de baja entre que se encoló y ahora.
-      if (contact.status !== CONTACT_STATUS.SUBSCRIBED) {
+      if (contact.status !== CONTACT_STATUS.SUBSCRIBED || !hasConsent(contact)) {
         await prisma.recipient.update({
           where: { id: message.id },
-          data: { status: RECIPIENT_STATUS.SKIPPED, error: "El contacto ya no está suscrito." },
+          data: { status: RECIPIENT_STATUS.SKIPPED, error: "El contacto ya no está suscrito o no consta su permiso." },
         });
         continue;
       }
@@ -536,7 +465,11 @@ export async function processCampaign(campaignId: string, batchSize = env.cronBa
 
       const fromName = sender.fromName || campaign.fromName || sender.label;
       const replyTo = sender.replyTo || campaign.replyTo || null;
-      const rendered = renderForContact(campaign, contact, message.trackingId, fromName, message.step, trackingBase);
+      const rendered = renderForContact(campaign, contact, message.trackingId, fromName, message.step, {
+        trackingBase,
+        identity,
+        threaded: true,
+      });
 
       try {
         const result = await slot.context.send(
@@ -659,70 +592,11 @@ export async function processCampaign(campaignId: string, batchSize = env.cronBa
   };
 }
 
-/**
- * Elige el remitente del siguiente mensaje.
- *
- * `preferred` es el remitente que ya tenía asignado el mensaje: los
- * seguimientos lo heredan del envío original para no cambiar de dirección a
- * mitad de conversación. Si ese remitente no está disponible ahora mismo, se
- * pasa al turno rotatorio antes que dejar el mensaje sin enviar.
- *
- * El reparto es circular para que todos los remitentes envíen a un ritmo
- * parecido: concentrar los envíos en uno y pasar al siguiente al agotarlo haría
- * que el dominio muestre un patrón mucho menos natural.
- */
-export function pickSlot(
-  slots: Slot[],
-  cursor: number,
-  preferredSenderId?: string | null,
-): { slot: Slot; index: number } | null {
-  if (preferredSenderId) {
-    const index = slots.findIndex(
-      (slot) => slot.sender.id === preferredSenderId && !slot.disabled && slot.remaining > 0,
-    );
-    if (index !== -1) return { slot: slots[index], index };
-  }
-
-  for (let step = 0; step < slots.length; step += 1) {
-    const index = (cursor + step) % slots.length;
-    const slot = slots[index];
-    if (!slot.disabled && slot.remaining > 0) return { slot, index };
-  }
-  return null;
-}
-
-async function pause(campaignId: string, message: string): Promise<void> {
-  await prisma.campaign.update({
-    where: { id: campaignId },
-    data: { status: CAMPAIGN_STATUS.PAUSED, lastError: message },
-  });
-}
-
-/**
- * Marca la campaña como enviada cuando no queda nada pendiente.
- *
- * Los seguimientos futuros no lo impiden: una campaña con una secuencia de dos
- * semanas se da por enviada en cuanto sale el mensaje inicial, y el worker la
- * sigue procesando después según se vayan encolando los pasos.
- */
-async function finalizeIfComplete(campaignId: string): Promise<void> {
-  const pending = await prisma.recipient.count({
-    where: { campaignId, status: { in: [RECIPIENT_STATUS.PENDING, RECIPIENT_STATUS.SENDING] } },
-  });
-  if (pending > 0) return;
-
-  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
-  if (!campaign || campaign.status !== CAMPAIGN_STATUS.SENDING) return;
-
-  await prisma.campaign.update({
-    where: { id: campaignId },
-    data: { status: CAMPAIGN_STATUS.SENT, completedAt: new Date() },
-  });
-}
-
 // --- Entrada del worker ------------------------------------------------------
 
 export type CronResult = {
+  /** Otra pasada seguía en marcha y ésta no ha hecho nada. */
+  busy: boolean;
   activated: string[];
   followUps: FollowUpResult[];
   processed: ProcessResult[];
@@ -734,6 +608,11 @@ export type CronResult = {
  * mensajes pendientes.
  */
 export async function runQueue(batchSize = env.cronBatchSize): Promise<CronResult> {
+  const result = await withWorkerLock(PASS_BUDGET_MS, (deadline) => runPass(batchSize, deadline));
+  return result ?? { busy: true, activated: [], followUps: [], processed: [] };
+}
+
+async function runPass(batchSize: number, deadline: number): Promise<CronResult> {
   const now = new Date();
 
   const due = await prisma.campaign.findMany({
@@ -766,7 +645,7 @@ export async function runQueue(batchSize = env.cronBatchSize): Promise<CronResul
     where: {
       OR: [
         { status: CAMPAIGN_STATUS.SENDING },
-        { status: CAMPAIGN_STATUS.SENT, recipients: { some: { status: RECIPIENT_STATUS.PENDING } } },
+        { status: CAMPAIGN_STATUS.SENT, recipients: { some: { status: { in: UNFINISHED } } } },
       ],
     },
     select: { id: true },
@@ -775,8 +654,9 @@ export async function runQueue(batchSize = env.cronBatchSize): Promise<CronResul
 
   const processed: ProcessResult[] = [];
   for (const campaign of candidates) {
+    if (Date.now() >= deadline) break;
     try {
-      processed.push(await processCampaign(campaign.id, batchSize));
+      processed.push(await processLocked(campaign.id, batchSize, deadline));
     } catch (error) {
       const message = describeError(error);
       console.error(`[worker] campaña ${campaign.id}:`, message);
@@ -785,7 +665,7 @@ export async function runQueue(batchSize = env.cronBatchSize): Promise<CronResul
     }
   }
 
-  return { activated, followUps, processed };
+  return { busy: false, activated, followUps, processed };
 }
 
 // --- Envío de prueba ---------------------------------------------------------
@@ -808,7 +688,7 @@ export async function sendTestEmail(
       email: toEmail,
       firstName: "Nombre",
       lastName: "Apellido",
-      company: "Eture Esports",
+      company: "Eture Sports",
       jobTitle: null,
       phone: null,
       country: null,
@@ -816,6 +696,8 @@ export async function sendTestEmail(
       customFields: "{}",
       status: CONTACT_STATUS.SUBSCRIBED,
       source: "manual",
+      consentSource: null,
+      consentAt: null,
       unsubscribeToken: "preview",
       notes: null,
       lastSentAt: null,
@@ -826,9 +708,26 @@ export async function sendTestEmail(
     } as Contact);
 
   const mergeContext = buildMergeContext(contact);
-  const rawSubject = step ? step.subject.trim() || `Re: ${campaign.subject}` : campaign.subject;
+  const rawSubject = step ? step.subject.trim() || campaign.subject : campaign.subject;
   const subject = `[PRUEBA] ${renderTemplate(rawSubject, mergeContext)}`;
-  const html = renderTemplate(step ? step.html : campaign.html, mergeContext, { escape: true });
+  // Ni píxel ni enlaces reescritos: una prueba no debe contaminar las
+  // estadísticas. El pie sí va, para verlo como llegará, pero con un token que no
+  // existe: si llevara el de un contacto real, pulsar «baja» lo daría de baja.
+  const [base, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
+  const html = prepareHtmlForSend({
+    html: renderTemplate(step ? step.html : campaign.html, mergeContext, { escape: true }),
+    trackingId: "",
+    campaignId: campaign.id,
+    unsubscribeToken: "prueba",
+    senderName: fromName,
+    trackOpens: false,
+    trackClicks: false,
+    includeUnsubscribe: campaign.includeUnsubscribe || transportOf(sender) === TRANSPORT.RESEND,
+    identity,
+    language: contact.language,
+    previewText: step ? null : renderTemplate(campaign.previewText ?? "", mergeContext),
+    base,
+  });
 
   try {
     await context.send({
@@ -836,8 +735,6 @@ export async function sendTestEmail(
       fromName,
       to: toEmail,
       subject,
-      // En la prueba no se inyecta píxel ni se reescriben enlaces: no queremos
-      // que un envío de prueba contamine las estadísticas de la campaña.
       html,
       text: htmlToPlainText(html),
       replyTo: sender.replyTo || campaign.replyTo || null,
@@ -852,3 +749,6 @@ export async function sendTestEmail(
 
 export { GoogleAuthError };
 export { getRemainingQuota, getSentInWindow } from "./quota";
+
+export { messageIdFor, pickSlot, renderForContact } from "./campaign-core";
+export type { ProcessResult, RenderedEmail, Slot } from "./campaign-core";

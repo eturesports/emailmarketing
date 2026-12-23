@@ -1,0 +1,199 @@
+import type { Campaign, Contact, Recipient, SequenceStep } from "@prisma/client";
+import { prisma } from "./db";
+import { CAMPAIGN_STATUS, RECIPIENT_STATUS } from "./constants";
+import { buildMergeContext, htmlToPlainText, renderTemplate } from "./merge";
+import { prepareHtmlForSend, type MailIdentity } from "./tracking";
+import type { SendContext, SenderWithUser } from "./transport";
+import type { SenderCapacity } from "./quota";
+import { env } from "./env";
+
+/**
+ * Piezas comunes a las dos formas de vaciar la cola: de uno en uno por Google
+ * (lib/sender.ts) y por lotes con Resend (lib/resend-campaign.ts).
+ */
+
+export const INITIAL_STEP_KEY = "initial";
+
+/** Dominio con el que se firman los Message-ID que generamos. */
+function messageDomain(): string {
+  try {
+    return new URL(env.appUrl).hostname;
+  } catch {
+    return "eturesports.com";
+  }
+}
+
+/**
+ * Message-ID determinista de un envío.
+ *
+ * Al derivarse del identificador de la fila no hace falta guardarlo: un
+ * seguimiento puede reconstruir el del mensaje original para responder en el
+ * mismo hilo, y eso funciona con cualquier transporte, no sólo con Gmail.
+ */
+export function messageIdFor(recipientId: string): string {
+  return `<${recipientId}@${messageDomain()}>`;
+}
+
+// --- Ritmo de envío ----------------------------------------------------------
+
+/**
+ * Cuántos correos caben en esta pasada sin superar el ritmo por hora de la
+ * campaña. Enviar 2.000 correos en dos minutos es la forma más rápida de que el
+ * proveedor limite las cuentas, aunque quede cuota de sobra.
+ */
+export async function allowanceForThisPass(campaign: Campaign, batchSize: number): Promise<number> {
+  const oneHourAgo = new Date(Date.now() - 3_600_000);
+
+  const sentLastHour = await prisma.recipient.count({
+    where: { campaignId: campaign.id, status: RECIPIENT_STATUS.SENT, sentAt: { gte: oneHourAgo } },
+  });
+
+  return Math.max(0, Math.min(batchSize, campaign.sendRatePerHour - sentLastHour));
+}
+
+// --- Renderizado -------------------------------------------------------------
+
+export type RenderedEmail = {
+  subject: string;
+  html: string;
+  text: string;
+};
+
+/**
+ * Aplica etiquetas de combinación, pie de baja y seguimiento a un mensaje.
+ *
+ * Un paso de secuencia sin asunto propio hereda el de la campaña. El «Re:» sólo
+ * se añade si el correo sale de verdad en el mismo hilo (Google); por Resend
+ * sería anunciar una respuesta que no existe.
+ */
+export function renderForContact(
+  campaign: Pick<
+    Campaign,
+    "id" | "subject" | "html" | "previewText" | "trackOpens" | "trackClicks" | "includeUnsubscribe"
+  >,
+  contact: Contact,
+  trackingId: string,
+  senderName: string,
+  step: Pick<SequenceStep, "subject" | "html"> | null,
+  options: { trackingBase: string; identity: MailIdentity; threaded: boolean },
+): RenderedEmail {
+  const context = buildMergeContext(contact);
+
+  const rawSubject = step
+    ? step.subject.trim() || (options.threaded ? `Re: ${campaign.subject}` : campaign.subject)
+    : campaign.subject;
+  const rawHtml = step ? step.html : campaign.html;
+
+  // El asunto es texto plano, así que no se escapa; el HTML sí, para que el
+  // valor de un campo no pueda inyectar marcado.
+  const subject = renderTemplate(rawSubject, context);
+  const bodyHtml = renderTemplate(rawHtml, context, { escape: true });
+
+  const html = prepareHtmlForSend({
+    html: bodyHtml,
+    trackingId,
+    campaignId: campaign.id,
+    unsubscribeToken: contact.unsubscribeToken,
+    senderName,
+    trackOpens: campaign.trackOpens,
+    trackClicks: campaign.trackClicks,
+    includeUnsubscribe: campaign.includeUnsubscribe,
+    base: options.trackingBase,
+    identity: options.identity,
+    language: contact.language,
+    previewText: step ? null : renderTemplate(campaign.previewText ?? "", context),
+  });
+
+  return { subject, html, text: htmlToPlainText(html) };
+}
+
+// --- Resultado y reparto -----------------------------------------------------
+
+export type ProcessResult = {
+  campaignId: string;
+  processed: number;
+  sent: number;
+  failed: number;
+  stopped?: "quota" | "rate" | "empty" | "auth" | "done" | "busy" | "window" | "safety" | "retry" | "time";
+  message?: string;
+  /** Cuántos correos ha puesto cada remitente en esta pasada. */
+  perSender?: Record<string, number>;
+};
+
+/** Estado de un remitente durante una pasada. */
+export type Slot = {
+  capacity: SenderCapacity;
+  sender: SenderWithUser;
+  remaining: number;
+  context: SendContext | null;
+  disabled: boolean;
+  sent: number;
+};
+
+export type QueuedMessage = Recipient & {
+  contact: Contact;
+  step: SequenceStep | null;
+  root: { id: string; gmailThreadId: string | null } | null;
+};
+
+/**
+ * Elige el remitente del siguiente mensaje.
+ *
+ * `preferred` es el remitente que ya tenía asignado el mensaje: los
+ * seguimientos lo heredan del envío original para no cambiar de dirección a
+ * mitad de conversación. Si ese remitente no está disponible ahora mismo, se
+ * pasa al turno rotatorio antes que dejar el mensaje sin enviar.
+ *
+ * El reparto es circular para que todos los remitentes envíen a un ritmo
+ * parecido: concentrar los envíos en uno y pasar al siguiente al agotarlo haría
+ * que el dominio muestre un patrón mucho menos natural.
+ */
+export function pickSlot(
+  slots: Slot[],
+  cursor: number,
+  preferredSenderId?: string | null,
+): { slot: Slot; index: number } | null {
+  if (preferredSenderId) {
+    const index = slots.findIndex(
+      (slot) => slot.sender.id === preferredSenderId && !slot.disabled && slot.remaining > 0,
+    );
+    if (index !== -1) return { slot: slots[index], index };
+  }
+
+  for (let step = 0; step < slots.length; step += 1) {
+    const index = (cursor + step) % slots.length;
+    const slot = slots[index];
+    if (!slot.disabled && slot.remaining > 0) return { slot, index };
+  }
+  return null;
+}
+
+export async function pause(campaignId: string, message: string): Promise<void> {
+  await prisma.campaign.update({
+    where: { id: campaignId },
+    data: { status: CAMPAIGN_STATUS.PAUSED, lastError: message },
+  });
+}
+
+/**
+ * Marca la campaña como enviada cuando no queda nada pendiente.
+ *
+ * Los seguimientos futuros no lo impiden: una campaña con una secuencia de dos
+ * semanas se da por enviada en cuanto sale el mensaje inicial, y el worker la
+ * sigue procesando después según se vayan encolando los pasos.
+ */
+export async function finalizeIfComplete(campaignId: string): Promise<void> {
+  const pending = await prisma.recipient.count({
+    where: { campaignId, status: { in: [RECIPIENT_STATUS.PENDING, RECIPIENT_STATUS.SENDING] } },
+  });
+  if (pending > 0) return;
+
+  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+  if (!campaign || campaign.status !== CAMPAIGN_STATUS.SENDING) return;
+
+  await prisma.campaign.update({
+    where: { id: campaignId },
+    data: { status: CAMPAIGN_STATUS.SENT, completedAt: new Date() },
+  });
+}
+

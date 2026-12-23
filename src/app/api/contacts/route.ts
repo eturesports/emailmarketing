@@ -5,6 +5,8 @@ import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
 import { CONTACT_STATUS } from "@/lib/constants";
+import { contactWhere } from "@/lib/contact-filter";
+import { parseConsentDate } from "@/lib/consent";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,9 @@ const createSchema = z.object({
   notes: z.string().max(2000).optional(),
   customFields: z.record(z.string(), z.string()).optional(),
   listIds: z.array(z.string()).optional(),
+  consentSource: z.string().max(200).optional(),
+  /** AAAA-MM-DD */
+  consentAt: z.string().optional(),
 });
 
 /** Búsqueda paginada de contactos, usada por los selectores del panel. */
@@ -33,20 +38,7 @@ export async function GET(request: NextRequest) {
     const take = Math.min(200, Math.max(1, Number.parseInt(params.get("take") ?? "50", 10) || 50));
 
     const contacts = await prisma.contact.findMany({
-      where: {
-        ...(query
-          ? {
-              OR: [
-                { email: { contains: query } },
-                { firstName: { contains: query } },
-                { lastName: { contains: query } },
-                { company: { contains: query } },
-              ],
-            }
-          : {}),
-        ...(status ? { status } : {}),
-        ...(listId ? { memberships: { some: { listId } } } : {}),
-      },
+      where: contactWhere({ q: query, status, listId }),
       orderBy: { createdAt: "desc" },
       take,
       select: { id: true, email: true, firstName: true, lastName: true, company: true, status: true },
@@ -63,7 +55,7 @@ export async function POST(request: NextRequest) {
     const parsed = createSchema.safeParse(await request.json());
     if (!parsed.success) throw new ApiError(400, "Los datos del contacto no son válidos.");
 
-    const { listIds = [], customFields, ...fields } = parsed.data;
+    const { listIds = [], customFields, consentSource, consentAt, ...fields } = parsed.data;
     const email = normalizeEmail(fields.email);
 
     if (!isValidEmail(email)) throw new ApiError(400, "La dirección de correo no tiene un formato válido.");
@@ -77,6 +69,8 @@ export async function POST(request: NextRequest) {
         email,
         status: CONTACT_STATUS.SUBSCRIBED,
         source: "manual",
+        consentSource: consentSource?.trim() || null,
+        consentAt: consentAt ? parseConsentDate(consentAt, "DMY") : null,
         customFields: JSON.stringify(customFields ?? {}),
       },
     });

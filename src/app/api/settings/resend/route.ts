@@ -6,6 +6,8 @@ import {
   getResendConfig,
   setResendApiKey,
   setResendDailyLimit,
+  setRampEnabled,
+  setResendMonthlyLimit,
   setResendWebhookSecret,
 } from "@/lib/settings";
 import { verifyResendApiKey } from "@/lib/resend";
@@ -17,6 +19,8 @@ const schema = z.object({
   apiKey: z.string().max(200).nullable().optional(),
   webhookSecret: z.string().max(200).nullable().optional(),
   dailyLimit: z.number().int().min(1).max(5_000_000).optional(),
+  monthlyLimit: z.number().int().min(1).max(50_000_000).optional(),
+  rampEnabled: z.boolean().optional(),
 });
 
 export async function GET() {
@@ -39,7 +43,7 @@ export async function PATCH(request: NextRequest) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) throw new ApiError(400, "Los datos de configuración no son válidos.");
 
-    const { apiKey, webhookSecret, dailyLimit } = parsed.data;
+    const { apiKey, webhookSecret, dailyLimit, monthlyLimit, rampEnabled } = parsed.data;
     let verifiedDomains: string[] = [];
 
     if (apiKey === null) {
@@ -77,6 +81,9 @@ export async function PATCH(request: NextRequest) {
     if (dailyLimit !== undefined) {
       await setResendDailyLimit(dailyLimit);
     }
+
+    if (monthlyLimit !== undefined) await setResendMonthlyLimit(monthlyLimit);
+    if (rampEnabled !== undefined) await setRampEnabled(rampEnabled);
 
     return { ...(await getResendConfig()), verifiedDomains };
   });

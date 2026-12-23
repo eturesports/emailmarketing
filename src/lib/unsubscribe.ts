@@ -17,7 +17,7 @@ export async function unsubscribeByToken(token: string, campaignId?: string | nu
   const contact = await prisma.contact.findUnique({ where: { unsubscribeToken: token } });
   if (!contact) return { ok: false, alreadyUnsubscribed: false };
 
-  if (contact.status === CONTACT_STATUS.UNSUBSCRIBED) {
+  if (contact.status === CONTACT_STATUS.UNSUBSCRIBED || contact.status === CONTACT_STATUS.COMPLAINED) {
     return { ok: true, alreadyUnsubscribed: true, email: contact.email };
   }
 
@@ -69,10 +69,12 @@ export async function resubscribeByToken(token: string): Promise<UnsubscribeOutc
   const contact = await prisma.contact.findUnique({ where: { unsubscribeToken: token } });
   if (!contact) return { ok: false, alreadyUnsubscribed: false };
 
-  await prisma.contact.update({
-    where: { id: contact.id },
+  // Sólo deshace una baja voluntaria: ni un rebote ni una queja por spam.
+  const { count } = await prisma.contact.updateMany({
+    where: { id: contact.id, status: CONTACT_STATUS.UNSUBSCRIBED },
     data: { status: CONTACT_STATUS.SUBSCRIBED, unsubscribedAt: null },
   });
+  if (count === 0) return { ok: false, alreadyUnsubscribed: false };
 
   return { ok: true, alreadyUnsubscribed: false, email: contact.email };
 }

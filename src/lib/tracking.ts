@@ -123,7 +123,7 @@ export function injectOpenPixel(html: string, trackingId: string, base = env.app
   const pixel = `<img src="${escapeAttribute(openPixelUrl(trackingId, base))}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;outline:none;" />`;
 
   if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `${pixel}</body>`);
+    return html.replace(/<\/body>/i, () => `${pixel}</body>`);
   }
   return `${html}${pixel}`;
 }
@@ -132,24 +132,44 @@ export type UnsubscribeFooterOptions = {
   token: string;
   campaignId: string;
   senderName: string;
+  identity: MailIdentity;
+  language?: string | null;
   base?: string;
 };
 
-/** Pie de baja obligatorio (art. 21 LSSI / RGPD) que se añade al final. */
+export type MailIdentity = { company: string; address: string };
+
+/** Los contactos son de Estados Unidos: inglés salvo que conste español. */
+export function isSpanish(language: string | null | undefined): boolean {
+  return /^(es|spa)/i.test(language?.trim() ?? "");
+}
+
+/**
+ * Pie obligatorio: quién envía y desde dónde (CAN-SPAM), por qué lo recibe y
+ * cómo dejar de recibirlo (CAN-SPAM, art. 21 LSSI y política de Resend).
+ */
 export function buildUnsubscribeFooter({
   token,
   campaignId,
   senderName,
+  identity,
+  language,
   base = env.appUrl,
 }: UnsubscribeFooterOptions): string {
   const url = escapeAttribute(unsubscribeUrl(token, campaignId, base));
+  const sender = escapeHtmlText(senderName);
+  const reason = isSpanish(language)
+    ? `Recibes este correo porque diste permiso para recibir comunicaciones de ${sender}.`
+    : `You are receiving this email because you agreed to receive communications from ${sender}.`;
+  const signature = [identity.company, identity.address].filter(Boolean).map(escapeHtmlText).join(" · ");
 
   return `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:32px;border-top:1px solid #e5e7eb;">
   <tr>
     <td style="padding:16px 8px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#6b7280;">
-      Recibes este correo porque estás suscrito a las comunicaciones de ${escapeHtmlText(senderName)}.<br />
-      <a href="${url}" style="color:#6b7280;text-decoration:underline;">Darse de baja</a>
+      ${reason}<br />
+      ${signature}<br />
+      <a href="${url}" style="color:#6b7280;text-decoration:underline;">${isSpanish(language) ? "Darse de baja" : "Unsubscribe"}</a>
     </td>
   </tr>
 </table>`.trim();
@@ -168,6 +188,10 @@ export type PrepareHtmlOptions = {
   trackOpens: boolean;
   trackClicks: boolean;
   includeUnsubscribe: boolean;
+  identity: MailIdentity;
+  language?: string | null;
+  /** Línea que la bandeja muestra tras el asunto. */
+  previewText?: string | null;
   /** Dominio propio de seguimiento; por defecto, el de la aplicación. */
   base?: string;
 };
@@ -177,14 +201,23 @@ export function prepareHtmlForSend(options: PrepareHtmlOptions): string {
   const base = options.base ?? env.appUrl;
   let html = options.html;
 
+  if (options.previewText?.trim()) {
+    const preheader = `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtmlText(options.previewText.trim())}</div>`;
+    html = /<body\b[^>]*>/i.test(html)
+      ? html.replace(/<body\b[^>]*>/i, (tag) => `${tag}${preheader}`)
+      : `${preheader}${html}`;
+  }
+
   if (options.includeUnsubscribe) {
     const footer = buildUnsubscribeFooter({
       token: options.unsubscribeToken,
       campaignId: options.campaignId,
       senderName: options.senderName,
+      identity: options.identity,
+      language: options.language,
       base,
     });
-    html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${footer}</body>`) : `${html}${footer}`;
+    html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => `${footer}</body>`) : `${html}${footer}`;
   }
 
   // La reescritura va después del pie para que su enlace de baja quede fuera

@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 import { ContactsTable, NewContactForm } from "@/components/contacts-table";
+import { contactWhere } from "@/lib/contact-filter";
+import { hasConsent } from "@/lib/consent";
 import { formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Contactos" };
@@ -13,7 +15,7 @@ const PAGE_SIZE = 50;
 export default async function ContactsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; listId?: string; verification?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; listId?: string; verification?: string; consent?: string; page?: string }>;
 }) {
   await requireUser();
 
@@ -22,23 +24,10 @@ export default async function ContactsPage({
   const status = params.status ?? "";
   const listId = params.listId ?? "";
   const verification = params.verification ?? "";
+  const consent = params.consent ?? "";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
-  const where = {
-    ...(q
-      ? {
-          OR: [
-            { email: { contains: q } },
-            { firstName: { contains: q } },
-            { lastName: { contains: q } },
-            { company: { contains: q } },
-          ],
-        }
-      : {}),
-    ...(status ? { status } : {}),
-    ...(listId ? { memberships: { some: { listId } } } : {}),
-    ...(verification ? { verification } : {}),
-  };
+  const where = contactWhere({ q, status, listId, verification, consent });
 
   const [contacts, total, lists] = await Promise.all([
     prisma.contact.findMany({
@@ -56,7 +45,7 @@ export default async function ContactsPage({
     <>
       <PageHeader
         title="Contactos"
-        description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification ? "que coinciden con el filtro" : "en la base de datos"}.`}
+        description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification || consent ? "que coinciden con el filtro" : "en la base de datos"}.`}
         action={<NewContactForm lists={lists} />}
       />
 
@@ -68,13 +57,14 @@ export default async function ContactsPage({
           lastName: contact.lastName,
           company: contact.company,
           status: contact.status,
+          hasConsent: hasConsent(contact),
           verification: contact.verification,
           verificationReason: contact.verificationReason,
           createdAt: contact.createdAt.toISOString(),
           lists: contact.memberships.map((membership) => membership.list),
         }))}
         lists={lists}
-        filters={{ q, status, listId, verification }}
+        filters={{ q, status, listId, verification, consent }}
         total={total}
         page={page}
         pageSize={PAGE_SIZE}

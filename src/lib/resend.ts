@@ -34,7 +34,7 @@ export class ResendError extends Error {
   }
 }
 
-type ResendPayload = {
+export type ResendPayload = {
   from: string;
   to: string[];
   subject: string;
@@ -42,9 +42,13 @@ type ResendPayload = {
   text: string;
   reply_to?: string;
   headers?: Record<string, string>;
+  tags?: Array<{ name: string; value: string }>;
 };
 
-function toPayload(options: BuildMessageOptions): ResendPayload {
+/** Etiqueta con la que el webhook sabe a qué envío corresponde cada aviso. */
+export const RECIPIENT_TAG = "recipient";
+
+export function toPayload(options: BuildMessageOptions, recipientId?: string): ResendPayload {
   const headers: Record<string, string> = { ...(options.headers ?? {}) };
 
   if (options.listUnsubscribeUrl) {
@@ -62,6 +66,7 @@ function toPayload(options: BuildMessageOptions): ResendPayload {
     text: options.text,
     ...(options.replyTo ? { reply_to: options.replyTo } : {}),
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    ...(recipientId ? { tags: [{ name: RECIPIENT_TAG, value: recipientId }] } : {}),
   };
 }
 
@@ -89,11 +94,51 @@ export async function sendViaResend(
   });
 
   if (!response.ok) {
-    throw new ResendError(response.status, await describeFailure(response));
+    throw await failureOf(response);
   }
 
   const data = (await response.json()) as { id?: string };
   return { messageId: data.id ?? "", threadId: "" };
+}
+
+/** Tope de Resend por petición. */
+export const RESEND_BATCH_SIZE = 100;
+
+/**
+ * Envía un lote de hasta 100 correos en una sola petición.
+ *
+ * Recibe el cuerpo **ya serializado**: la clave de idempotencia sólo evita
+ * duplicados si el reintento manda exactamente los mismos bytes.
+ *
+ * Resend acepta o rechaza el lote entero, así que devuelve un identificador por
+ * correo, en el mismo orden.
+ */
+export async function sendBatchViaResend(apiKey: string, body: string, idempotencyKey: string): Promise<string[]> {
+  const response = await fetch(`${API_BASE}/emails/batch`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body,
+    signal: AbortSignal.timeout(30_000),
+  });
+
+  if (!response.ok) throw await failureOf(response);
+
+  const data = (await response.json()) as { data?: Array<{ id?: string }> };
+  return (data.data ?? []).map((entry) => entry.id ?? "");
+}
+
+async function failureOf(response: Response): Promise<ResendError> {
+  try {
+    const body = (await response.json()) as { message?: string; name?: string; error?: string };
+    const message = body.message ?? body.error ?? body.name ?? `Resend devolvió ${response.status}`;
+    return new ResendError(response.status, message, body.name);
+  } catch {
+    return new ResendError(response.status, `Resend devolvió ${response.status}`);
+  }
 }
 
 async function describeFailure(response: Response): Promise<string> {
@@ -163,6 +208,8 @@ export type ResendWebhookEvent = {
     to?: string[];
     from?: string;
     subject?: string;
+    /** Resend las manda como objeto; se admite también la forma en que se envían. */
+    tags?: Record<string, string> | Array<{ name: string; value: string }>;
     bounce?: { type?: string; subType?: string; message?: string };
     click?: { link?: string };
   };

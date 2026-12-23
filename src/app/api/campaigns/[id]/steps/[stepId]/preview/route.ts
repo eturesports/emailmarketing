@@ -41,7 +41,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     ? buildMergeContext(sample.contact)
     : { firstname: "Nombre", lastname: "Apellido", email: "ejemplo@eturesports.com", fullname: "Nombre Apellido" };
 
-  const subject = renderTemplate(step.subject.trim() || `Re: ${campaign.subject}`, context);
+  const subject = renderTemplate(step.subject.trim() || campaign.subject, context);
   const html = renderTemplate(step.html, context, { escape: true });
 
   const page = `<!doctype html>

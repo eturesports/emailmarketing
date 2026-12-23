@@ -5,6 +5,7 @@ import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
 import { CONTACT_STATUS } from "@/lib/constants";
+import { parseConsentDate } from "@/lib/consent";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,9 @@ const updateSchema = z.object({
   status: z.enum(["SUBSCRIBED", "UNSUBSCRIBED", "BOUNCED", "COMPLAINED"]).optional(),
   customFields: z.record(z.string(), z.string()).optional(),
   listIds: z.array(z.string()).optional(),
+  consentSource: z.string().max(200).nullable().optional(),
+  /** AAAA-MM-DD */
+  consentAt: z.string().nullable().optional(),
 });
 
 type Params = { params: Promise<{ id: string }> };
@@ -35,7 +39,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const parsed = updateSchema.safeParse(await request.json());
     if (!parsed.success) throw new ApiError(400, "Los datos del contacto no son válidos.");
 
-    const { listIds, customFields, email, status, ...fields } = parsed.data;
+    const { listIds, customFields, email, status, consentAt, ...fields } = parsed.data;
 
     if (email !== undefined) {
       const normalized = normalizeEmail(email);
@@ -45,10 +49,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       if (clash && clash.id !== id) throw new ApiError(409, "Otro contacto ya usa esa dirección de correo.");
     }
 
+    const consentDate = consentAt ? parseConsentDate(consentAt, "DMY") : null;
+    if (consentAt && !consentDate) throw new ApiError(400, "La fecha del permiso no es válida o está en el futuro.");
+
     const updated = await prisma.contact.update({
       where: { id },
       data: {
         ...fields,
+        ...(consentAt !== undefined ? { consentAt: consentDate } : {}),
         ...(email !== undefined ? { email: normalizeEmail(email) } : {}),
         ...(customFields ? { customFields: JSON.stringify(customFields) } : {}),
         ...(status

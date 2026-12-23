@@ -1,5 +1,5 @@
 /**
- * Constantes de dominio. SQLite no soporta enums nativos, así que los estados
+ * Constantes de dominio. El esquema no usa enums nativos: los estados
  * viven aquí como uniones de TypeScript y se guardan como texto.
  */
 
@@ -43,6 +43,8 @@ export const RECIPIENT_STATUS = {
   SENT: "SENT",
   FAILED: "FAILED",
   SKIPPED: "SKIPPED",
+  /** Se pidió a Resend y nunca se supo la respuesta. No se reenvía. */
+  UNCERTAIN: "UNCERTAIN",
 } as const;
 export type RecipientStatus = (typeof RECIPIENT_STATUS)[keyof typeof RECIPIENT_STATUS];
 
@@ -52,6 +54,7 @@ export const RECIPIENT_STATUS_LABELS: Record<RecipientStatus, string> = {
   SENT: "Enviado",
   FAILED: "Error",
   SKIPPED: "Omitido",
+  UNCERTAIN: "Sin confirmar",
 };
 
 export const EVENT_TYPE = {
@@ -175,6 +178,8 @@ export const MAPPABLE_FIELDS = [
   { key: "country", label: "País", required: false },
   { key: "language", label: "Idioma", required: false },
   { key: "notes", label: "Notas", required: false },
+  { key: "consentSource", label: "Origen del permiso", required: false },
+  { key: "consentAt", label: "Fecha del permiso", required: false },
 ] as const;
 
 export type MappableField = (typeof MAPPABLE_FIELDS)[number]["key"];
@@ -190,6 +195,23 @@ export const IMPORT_FIELD_ALIASES: Record<string, string[]> = {
   country: ["country", "pais", "país"],
   language: ["language", "idioma", "lang", "locale"],
   notes: ["notes", "notas", "comentarios", "observaciones"],
+  consentSource: [
+    "consent source",
+    "origen del permiso",
+    "origen permiso",
+    "origen del consentimiento",
+    "origen consentimiento",
+    "opt-in source",
+  ],
+  consentAt: [
+    "consent date",
+    "fecha del permiso",
+    "fecha permiso",
+    "fecha del consentimiento",
+    "fecha de consentimiento",
+    "fecha consentimiento",
+    "opt-in date",
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -238,6 +260,9 @@ export const TRANSPORT_LIMITS: Record<Transport, { messagesPer24h: number; label
 /** Punto de partida del tope diario de Resend, ajustable en Ajustes. */
 export const RESEND_DEFAULT_DAILY_LIMIT = 50000;
 
+/** El plan Pro son 50.000 al mes; se reservan 5.000 para los correos del CRM. */
+export const RESEND_DEFAULT_MONTHLY_LIMIT = 45_000;
+
 /**
  * Claves de configuración de la organización (tabla Setting).
  * Los valores marcados como secretos se guardan cifrados.
@@ -246,6 +271,11 @@ export const SETTING_KEYS = {
   RESEND_API_KEY: "resend.apiKey",
   RESEND_DAILY_LIMIT: "resend.dailyLimit",
   RESEND_WEBHOOK_SECRET: "resend.webhookSecret",
+  RESEND_MONTHLY_LIMIT: "resend.monthlyLimit",
+  RAMP_ENABLED: "resend.rampEnabled",
+  SAFETY_RESET_AT: "resend.safetyResetAt",
+  MAIL_COMPANY: "mail.company",
+  MAIL_ADDRESS: "mail.address",
   TRACKING_DOMAIN: "tracking.domain",
   TRACKING_VERIFIED_AT: "tracking.verifiedAt",
 } as const;

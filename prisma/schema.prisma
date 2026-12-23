@@ -1,16 +1,14 @@
 // Eture Mailer — esquema de datos
 //
-// Provider por defecto: SQLite (cero configuración, ideal para self-hosting).
-// Para migrar a PostgreSQL basta con cambiar `provider = "postgresql"` aquí y
-// apuntar DATABASE_URL a tu instancia: no se usan enums nativos ni arrays, así
-// que el esquema es compatible con ambos motores sin más cambios.
+// PostgreSQL: en Vercel el sistema de ficheros es efímero, así que hace falta una
+// base gestionada. Los cambios de esquema van siempre con su migración.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -130,6 +128,12 @@ model Contact {
   verificationReason String?
   verifiedAt         DateTime?
 
+  /// De dónde salió el permiso para escribirle ("Formulario web", "Evento X") y
+  /// cuándo lo dio. Sin los dos, el contacto se guarda pero no recibe nada
+  /// (ver lib/consent.ts).
+  consentSource String?
+  consentAt     DateTime?
+
   unsubscribeToken String @unique @default(cuid())
 
   notes          String?
@@ -226,6 +230,9 @@ model Campaign {
   trackClicks        Boolean @default(true)
   includeUnsubscribe Boolean @default(true)
 
+  /// Enviar sólo en horario laboral de Estados Unidos (ver lib/send-window.ts).
+  businessHoursOnly Boolean @default(true)
+
   scheduledAt     DateTime?
   sendRatePerHour Int       @default(300)
 
@@ -250,6 +257,7 @@ model Campaign {
   steps      SequenceStep[]
   recipients Recipient[]
   events     Event[]
+  batches    SendBatch[]
 
   @@index([status])
   @@index([scheduledAt])
@@ -310,7 +318,7 @@ model Recipient {
   /// Los seguimientos lo usan para respetar su espera.
   availableAt DateTime?
 
-  // PENDING | SENDING | SENT | FAILED | SKIPPED
+  // PENDING | SENDING | SENT | FAILED | SKIPPED | UNCERTAIN
   status   String  @default("PENDING")
   attempts Int     @default(0)
   error    String?
@@ -333,6 +341,13 @@ model Recipient {
   firstClickedAt DateTime?
   clickCount     Int       @default(0)
   unsubscribedAt DateTime?
+  /// Los pone el webhook la primera vez, así que un aviso repetido no cuenta doble.
+  bouncedAt      DateTime?
+  complainedAt   DateTime?
+
+  /// Lote de Resend en el que va. Sólo tiene sentido mientras está SENDING.
+  batchId String?
+  batch   SendBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
 
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
@@ -344,6 +359,44 @@ model Recipient {
   @@index([contactId])
   @@index([stepId])
   @@index([rootId])
+  @@index([batchId])
+  @@index([sentAt])
+  @@index([gmailMessageId])
+}
+
+/// Un lote de hasta 100 correos enviado a Resend en una sola petición.
+///
+/// Se guarda **el cuerpo exacto** antes de enviarlo: si la respuesta se pierde,
+/// el reintento manda lo mismo con la misma clave (el propio `id`) y Resend
+/// devuelve el resultado original en lugar de repetir los correos.
+model SendBatch {
+  id         String @id @default(cuid())
+  campaignId String
+
+  /// JSON con el cuerpo de la petición; se vacía al cerrar el lote.
+  payload      String
+  /// JSON con los `Recipient.id`, en el mismo orden que el cuerpo.
+  recipientIds String
+
+  // OPEN | DONE | SPLIT | RELEASED | FAILED | UNCERTAIN
+  status    String  @default("OPEN")
+  attempts  Int     @default(0)
+  lastError String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaign   Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  recipients Recipient[]
+
+  @@index([campaignId, status])
+}
+
+/// Cerrojo del worker: sólo una pasada de envío a la vez en toda la instalación.
+model WorkerLock {
+  id        String   @id
+  token     String
+  expiresAt DateTime
 }
 
 // ---------------------------------------------------------------------------
@@ -367,7 +420,7 @@ model SequenceStep {
   delayHours Int @default(72)
 
   /// ALWAYS | NO_OPEN | NO_CLICK (ver SEQUENCE_CONDITION en lib/constants.ts).
-  condition String @default("NO_OPEN")
+  condition String @default("NO_CLICK")
 
   /// Asunto propio; vacío = responder en el mismo hilo conservando el asunto.
   subject String @default("")

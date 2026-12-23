@@ -18,6 +18,7 @@ const schema = z.object({
   trackOpens: z.boolean().optional(),
   trackClicks: z.boolean().optional(),
   includeUnsubscribe: z.boolean().optional(),
+  businessHoursOnly: z.boolean().optional(),
   sendRatePerHour: z.number().int().min(10).max(20000).optional(),
   listIds: z.array(z.string()).optional(),
   /** Cuentas que se reparten el envío. Vacío = sólo quien creó la campaña. */

@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import { after, beforeEach, test } from "node:test";
+import { createCampaign, fakeResend, json, prisma, reset } from "./helpers";
+
+import { buildQueue, processCampaign, runQueue } from "../src/lib/sender";
+import { handleResendEvent } from "../src/lib/resend-events";
+import { getResendCeiling, recordSend } from "../src/lib/quota";
+import { setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
+import { withWorkerLock } from "../src/lib/lock";
+import { getSafetyStatus } from "../src/lib/safety";
+
+beforeEach(reset);
+after(() => prisma.$disconnect());
+
+const statuses = async (campaignId: string) => {
+  const rows = await prisma.recipient.groupBy({ by: ["status"], where: { campaignId }, _count: true });
+  return Object.fromEntries(rows.map((row) => [row.status, row._count]));
+};
+const campaignOf = (id: string) => prisma.campaign.findUniqueOrThrow({ where: { id } });
+
+test("envía en lotes de 100, una vez a cada uno, con pie y etiqueta", async () => {
+  const { campaign } = await createCampaign(250);
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  const result = await processCampaign(campaign.id);
+
+  assert.equal(result.sent, 250);
+  assert.deepEqual(resend.calls.map((call) => call.emails.length), [100, 100, 50]);
+  assert.equal(new Set(resend.delivered()).size, 250);
+
+  const email = resend.calls[0].emails[0];
+  assert.match(email.subject, /^Hi N\d+$/);
+  assert.match(email.html, /1 Test Street, Miami, FL 33101/);
+  assert.match(email.html, />Unsubscribe</);
+  assert.ok(email.headers["List-Unsubscribe"]);
+  const recipient = await prisma.recipient.findUniqueOrThrow({ where: { id: email.tags[0].value } });
+  assert.ok(recipient.gmailMessageId);
+
+  const done = await campaignOf(campaign.id);
+  assert.equal(done.status, "SENT");
+  assert.equal(done.sentCount, 250);
+  await processCampaign(campaign.id);
+  assert.equal(resend.calls.length, 3);
+});
+
+test("una dirección que Resend rechaza no arrastra a las demás", async () => {
+  const { campaign, contacts } = await createCampaign(100);
+  const bad = contacts[37].email;
+  const resend = fakeResend((call) =>
+    call.emails.some((email) => email.to[0] === bad) ? json(422, { name: "validation_error", message: "Invalid to" }) : "accept",
+  );
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+
+  assert.deepEqual(await statuses(campaign.id), { SENT: 99, FAILED: 1 });
+  assert.equal(new Set(resend.delivered()).size, 99);
+  assert.equal(resend.delivered().length, 99);
+  const done = await campaignOf(campaign.id);
+  assert.deepEqual([done.sentCount, done.failedCount, done.status], [99, 1, "SENT"]);
+});
+
+test("respuesta perdida: el reintento manda lo mismo y nadie recibe dos", async () => {
+  const { campaign } = await createCampaign(30);
+  let lose = true;
+  const resend = fakeResend((call) => {
+    if (!lose) return "accept";
+    lose = false;
+    resend.acceptSilently(call);
+    throw new TypeError("fetch failed");
+  });
+  await buildQueue(campaign.id);
+  assert.equal((await processCampaign(campaign.id)).stopped, "retry");
+  assert.deepEqual(await statuses(campaign.id), { SENDING: 30 });
+
+  // Aunque cambie el contenido entre medias, se reenvía el cuerpo original.
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { subject: "Otro" } });
+  await runQueue();
+
+  assert.equal(resend.calls[0].key, resend.calls[1].key);
+  assert.equal(resend.calls[0].body, resend.calls[1].body);
+  assert.equal(resend.delivered().length, 30);
+  assert.deepEqual(await statuses(campaign.id), { SENT: 30 });
+});
+
+test("sin respuesta durante más de un día: no se arriesga un duplicado", async () => {
+  const { campaign } = await createCampaign(5);
+  const resend = fakeResend(() => json(500, { message: "boom" }));
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  await prisma.sendBatch.updateMany({ data: { createdAt: new Date(Date.now() - 24 * 3_600_000) } });
+  await runQueue();
+
+  assert.equal(resend.calls.length, 1);
+  assert.deepEqual(await statuses(campaign.id), { UNCERTAIN: 5 });
+});
+
+test("un lote reservado que no llegó a pedirse vuelve a la cola", async () => {
+  const { campaign, contacts } = await createCampaign(3);
+  await buildQueue(campaign.id);
+  const batch = await prisma.sendBatch.create({ data: { campaignId: campaign.id, payload: "[]", recipientIds: "[]" } });
+  await prisma.recipient.updateMany({ data: { status: "SENDING", batchId: batch.id } });
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { status: "UNSUBSCRIBED" } });
+
+  const resend = fakeResend();
+  await runQueue();
+  assert.equal(resend.delivered().length, 2);
+  assert.deepEqual(await statuses(campaign.id), { SENT: 2, SKIPPED: 1 });
+});
+
+test("límite de Resend: vuelven a la cola; clave rechazada: se pausa", async () => {
+  const { campaign } = await createCampaign(10);
+  fakeResend(() => json(429, { name: "daily_quota_exceeded", message: "quota" }));
+  await buildQueue(campaign.id);
+  assert.equal((await processCampaign(campaign.id)).stopped, "quota");
+  assert.deepEqual(await statuses(campaign.id), { PENDING: 10 });
+  assert.equal((await campaignOf(campaign.id)).status, "SENDING");
+
+  fakeResend(() => json(403, { message: "domain not verified" }));
+  await processCampaign(campaign.id);
+  assert.deepEqual(await statuses(campaign.id), { PENDING: 10 });
+  assert.equal((await campaignOf(campaign.id)).status, "PAUSED");
+});
+
+test("si Resend lo rechaza todo, se para en vez de quemar la lista", async () => {
+  const { campaign } = await createCampaign(100);
+  fakeResend(() => json(422, { message: "Invalid from" }));
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  assert.deepEqual(await statuses(campaign.id), { FAILED: 10, PENDING: 90 });
+  assert.equal((await campaignOf(campaign.id)).status, "PAUSED");
+});
+
+test("dos pasadas a la vez no duplican", async () => {
+  const { campaign } = await createCampaign(120);
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  const results = await Promise.all([processCampaign(campaign.id), processCampaign(campaign.id), runQueue()]);
+  assert.equal(resend.delivered().length, 120);
+  assert.ok(results.length === 3);
+  assert.equal(await prisma.workerLock.count(), 0);
+
+  // Un servidor muerto no bloquea para siempre.
+  await prisma.workerLock.create({ data: { id: "worker", token: "x", expiresAt: new Date(Date.now() - 1) } });
+  assert.equal(await withWorkerLock(1000, async () => "ok"), "ok");
+});
+
+test("sin permiso, de baja o fuera de la lista no recibe nada", async () => {
+  const { campaign, contacts } = await createCampaign(6);
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { consentAt: null } });
+  await prisma.contact.update({ where: { id: contacts[1].id }, data: { status: "UNSUBSCRIBED" } });
+  const queue = await buildQueue(campaign.id);
+  assert.deepEqual([queue.total, queue.skippedNoConsent, queue.skippedUnsubscribed], [4, 1, 1]);
+
+  // Cambios después de encolar.
+  await prisma.contact.update({ where: { id: contacts[2].id }, data: { consentSource: null } });
+  await prisma.listMembership.deleteMany({ where: { contactId: contacts[3].id } });
+  assert.equal((await buildQueue(campaign.id)).total, 3);
+
+  const resend = fakeResend();
+  await processCampaign(campaign.id);
+  assert.deepEqual(resend.delivered().sort(), [contacts[4].email, contacts[5].email].sort());
+});
+
+test("arranque gradual y tope mensual", async () => {
+  await setRampEnabled(true);
+  const { campaign } = await createCampaign(200);
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  assert.equal((await processCampaign(campaign.id)).stopped, "quota");
+  assert.equal(resend.delivered().length, 150);
+
+  await reset();
+  await setResendMonthlyLimit(1000);
+  await prisma.sendLog.create({
+    data: { quotaKey: "resend", hour: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 13), count: 900 },
+  });
+  await recordSend("resend", 40);
+  assert.equal(await getResendCeiling(), 100);
+});
+
+test("sin dirección postal no sale nada", async () => {
+  await setMailIdentity({ company: "Eture Sports", address: "" });
+  const { campaign } = await createCampaign(2);
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  assert.equal(resend.calls.length, 0);
+  assert.equal((await campaignOf(campaign.id)).status, "PAUSED");
+});
+
+test("rebotes: se cuentan una vez, retiran al contacto y frenan la campaña", async () => {
+  const { campaign } = await createCampaign(110);
+  fakeResend();
+  await buildQueue(campaign.id);
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { sendRatePerHour: 100 } });
+  await processCampaign(campaign.id);
+
+  const sent = await prisma.recipient.findMany({ where: { status: "SENT" }, include: { contact: true }, take: 6 });
+  const bounce = (index: number, type = "Permanent") =>
+    handleResendEvent({
+      type: "email.bounced",
+      data: { to: [sent[index].contact.email], tags: { recipient: sent[index].id }, bounce: { type } },
+    } as never);
+  await bounce(5, "Transient");
+  for (let index = 0; index < 4; index += 1) await bounce(index);
+  await bounce(0);
+  assert.equal((await campaignOf(campaign.id)).bounceCount, 4);
+  assert.equal((await getSafetyStatus()).tripped, false);
+  await bounce(4);
+
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { sendRatePerHour: 20_000 } });
+  const resend = fakeResend();
+  assert.equal((await processCampaign(campaign.id)).stopped, "safety");
+  assert.equal(resend.calls.length, 0);
+  assert.equal((await campaignOf(campaign.id)).status, "PAUSED");
+  assert.equal(await prisma.contact.count({ where: { status: "BOUNCED" } }), 5);
+
+  await resetSafety();
+  assert.equal((await getSafetyStatus()).tripped, false);
+});
+
+test("queja: fuera de todo, aunque el aviso se repita o venga del CRM", async () => {
+  const { campaign, contacts } = await createCampaign(3);
+  fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  const recipient = await prisma.recipient.findFirstOrThrow({ where: { contactId: contacts[0].id } });
+  const event = { type: "email.complained", data: { email_id: recipient.gmailMessageId, to: [contacts[0].email] } } as never;
+  await handleResendEvent(event);
+  await handleResendEvent(event);
+  await handleResendEvent({ type: "email.complained", data: { email_id: "crm", to: [contacts[1].email] } } as never);
+  await handleResendEvent({ type: "email.complained", data: { email_id: "crm", to: ["nadie@x.test"] } } as never);
+
+  assert.equal((await campaignOf(campaign.id)).unsubCount, 1);
+  assert.equal(await prisma.contact.count({ where: { status: "COMPLAINED" } }), 2);
+});
+
+test("seguimiento sólo a quien no hizo clic, y se retoma si se cortó", async () => {
+  const { campaign, contacts } = await createCampaign(4);
+  await prisma.sequenceStep.create({ data: { campaignId: campaign.id, position: 1, delayHours: 1, html: "<p>Follow</p>", subject: "" } });
+  fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  await prisma.recipient.updateMany({ data: { sentAt: new Date(Date.now() - 2 * 3_600_000) } });
+  await prisma.recipient.updateMany({ where: { contactId: contacts[0].id }, data: { clickCount: 1 } });
+  await prisma.contact.update({ where: { id: contacts[1].id }, data: { status: "UNSUBSCRIBED" } });
+
+  let fail = true;
+  const resend = fakeResend(() => (fail ? json(503, { message: "caído" }) : "accept"));
+  await runQueue();
+  assert.equal((await campaignOf(campaign.id)).status, "SENT");
+  fail = false;
+  await runQueue();
+  assert.deepEqual(resend.delivered().sort(), [contacts[2].email, contacts[3].email].sort());
+  assert.match(resend.calls[0].emails[0].subject, /^Hi N/);
+});

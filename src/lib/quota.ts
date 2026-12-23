@@ -2,7 +2,8 @@ import type { Sender } from "@prisma/client";
 import { prisma } from "./db";
 import { QUOTA_WINDOW_HOURS, TRANSPORT } from "./constants";
 import { transportLimit, transportOf } from "./transport";
-import { getResendDailyLimit } from "./settings";
+import { getResendDailyLimit, getResendMonthlyLimit, isRampEnabled } from "./settings";
+import { rampLimit } from "./ramp";
 
 /**
  * Contabilidad de cuota.
@@ -50,7 +51,7 @@ export function windowBuckets(now = new Date()): string[] {
 export function quotaKeyFor(sender: Pick<Sender, "transport" | "userId" | "smtpUser" | "fromEmail">): string {
   switch (transportOf(sender)) {
     case TRANSPORT.RESEND:
-      return "resend";
+      return RESEND_KEY;
     case TRANSPORT.SMTP_RELAY:
       return `smtp:${(sender.smtpUser ?? sender.fromEmail).toLowerCase()}`;
     default:
@@ -97,10 +98,40 @@ export function effectiveLimit(sender: Pick<Sender, "transport" | "dailyQuota">,
   return Math.min(ceiling, sender.dailyQuota);
 }
 
+const RESEND_KEY = "resend";
+
+/**
+ * Tope de Resend para la ventana de 24 h: el menor entre el diario, lo que queda
+ * del mensual y, mientras dure, el del arranque gradual.
+ */
+export async function getResendCeiling(now = new Date()): Promise<number> {
+  const [daily, monthly, ramping, rows] = await Promise.all([
+    getResendDailyLimit(),
+    getResendMonthlyLimit(),
+    isRampEnabled(),
+    prisma.sendLog.findMany({ where: { quotaKey: RESEND_KEY }, select: { hour: true, count: true } }),
+  ]);
+
+  // Lo de las últimas 24 h ya lo descuenta quien compara con este tope.
+  const recent = new Set(windowBuckets(now));
+  const monthAgo = hourBucket(new Date(now.getTime() - 30 * 24 * 3_600_000));
+  const byDay = new Map<string, number>();
+  let earlierThisMonth = 0;
+
+  for (const row of rows) {
+    const day = row.hour.slice(0, 10);
+    byDay.set(day, (byDay.get(day) ?? 0) + row.count);
+    if (row.hour >= monthAgo && !recent.has(row.hour)) earlierThisMonth += row.count;
+  }
+
+  const ramp = ramping ? rampLimit(byDay, now.toISOString().slice(0, 10)) : Infinity;
+  return Math.max(0, Math.min(daily, monthly - earlierThisMonth, ramp));
+}
+
 /** Igual que `effectiveLimit`, leyendo el tope de Resend de los ajustes. */
 export async function resolveLimit(sender: Pick<Sender, "transport" | "dailyQuota">): Promise<number> {
   if (transportOf(sender) !== TRANSPORT.RESEND) return effectiveLimit(sender);
-  return effectiveLimit(sender, await getResendDailyLimit());
+  return effectiveLimit(sender, await getResendCeiling());
 }
 
 /** Envíos que le quedan a un remitente en la ventana actual. */
@@ -110,9 +141,13 @@ export async function getRemainingQuota(sender: Sender): Promise<number> {
 }
 
 /** Anota un envío en el cubo horario correspondiente. */
-export async function recordSend(quotaKey: string, count = 1): Promise<void> {
+export async function recordSend(
+  quotaKey: string,
+  count = 1,
+  client: Pick<typeof prisma, "sendLog"> = prisma,
+): Promise<void> {
   const hour = hourBucket();
-  await prisma.sendLog.upsert({
+  await client.sendLog.upsert({
     where: { quotaKey_hour: { quotaKey, hour } },
     create: { quotaKey, hour, count },
     update: { count: { increment: count } },
@@ -121,9 +156,16 @@ export async function recordSend(quotaKey: string, count = 1): Promise<void> {
 
 /** Borra cubos fuera de la ventana; el worker lo llama de vez en cuando. */
 export async function pruneOldBuckets(): Promise<number> {
-  // Se conservan unos días de margen para poder mirar el histórico reciente.
-  const cutoff = hourBucket(new Date(Date.now() - 7 * 24 * 3_600_000));
-  const { count } = await prisma.sendLog.deleteMany({ where: { hour: { lt: cutoff } } });
+  const daysAgo = (days: number) => hourBucket(new Date(Date.now() - days * 24 * 3_600_000));
+  const { count } = await prisma.sendLog.deleteMany({
+    where: {
+      OR: [
+        { hour: { lt: daysAgo(7) }, quotaKey: { not: RESEND_KEY } },
+        // El arranque gradual se calcula con el histórico de Resend.
+        { hour: { lt: daysAgo(120) } },
+      ],
+    },
+  });
   return count;
 }
 
@@ -149,7 +191,7 @@ export async function getCapacity(senders: Sender[]): Promise<SenderCapacity[]> 
 
   // El tope de Resend se lee una sola vez, y sólo si alguien lo usa.
   const needsResend = senders.some((sender) => transportOf(sender) === TRANSPORT.RESEND);
-  const resendLimit = needsResend ? await getResendDailyLimit() : undefined;
+  const resendLimit = needsResend ? await getResendCeiling() : undefined;
 
   const sharing = new Map<string, number>();
   for (const key of keys) sharing.set(key, (sharing.get(key) ?? 0) + 1);

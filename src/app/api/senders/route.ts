@@ -5,7 +5,7 @@ import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { aggregateCapacity, getCapacity } from "@/lib/quota";
 import { transportReadiness, verifySmtpRelay } from "@/lib/transport";
-import { TRANSPORT, TRANSPORT_LIMITS, type Transport } from "@/lib/constants";
+import { RESEND_DEFAULT_DAILY_LIMIT, TRANSPORT, TRANSPORT_LIMITS, type Transport } from "@/lib/constants";
 import { hasResendApiKey } from "@/lib/settings";
 import { encrypt } from "@/lib/crypto";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
@@ -115,6 +115,8 @@ export async function POST(request: NextRequest) {
           data.transport === TRANSPORT.SMTP_RELAY && data.smtpPassword?.trim()
             ? encrypt(data.smtpPassword.trim())
             : null,
+        // Resend no limita por dirección: el tope lo ponen el plan y el arranque.
+        ...(data.transport === TRANSPORT.RESEND ? { dailyQuota: RESEND_DEFAULT_DAILY_LIMIT, sendRatePerHour: 1200 } : {}),
         ...(data.dailyQuota !== undefined ? { dailyQuota: data.dailyQuota } : {}),
         ...(data.sendRatePerHour !== undefined ? { sendRatePerHour: data.sendRatePerHour } : {}),
       },

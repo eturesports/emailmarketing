@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
+import { contactWhere } from "@/lib/contact-filter";
 import { getCurrentUser } from "@/lib/auth";
 import { contactsToCsv } from "@/lib/import";
 import { currentDay, slugify } from "@/lib/utils";
@@ -15,22 +16,11 @@ export async function GET(request: NextRequest) {
   const query = params.get("q")?.trim() ?? "";
   const status = params.get("status") ?? "";
   const listId = params.get("listId") ?? "";
+  const verification = params.get("verification") ?? "";
+  const consent = params.get("consent") ?? "";
 
   const contacts = await prisma.contact.findMany({
-    where: {
-      ...(query
-        ? {
-            OR: [
-              { email: { contains: query } },
-              { firstName: { contains: query } },
-              { lastName: { contains: query } },
-              { company: { contains: query } },
-            ],
-          }
-        : {}),
-      ...(status ? { status } : {}),
-      ...(listId ? { memberships: { some: { listId } } } : {}),
-    },
+    where: contactWhere({ q: query, status, listId, verification, consent }),
     orderBy: { createdAt: "desc" },
   });
 

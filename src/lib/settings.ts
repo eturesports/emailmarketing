@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { encrypt, tryDecrypt } from "./crypto";
-import { RESEND_DEFAULT_DAILY_LIMIT, SETTING_KEYS } from "./constants";
+import { RESEND_DEFAULT_DAILY_LIMIT, RESEND_DEFAULT_MONTHLY_LIMIT, SETTING_KEYS } from "./constants";
 import { env } from "./env";
 
 /**
@@ -77,18 +77,23 @@ export async function setResendWebhookSecret(secret: string | null): Promise<voi
 export type ResendConfig = {
   configured: boolean;
   dailyLimit: number;
+  /** Tope de campañas cada 30 días. */
+  monthlyLimit: number;
+  rampEnabled: boolean;
   hasWebhookSecret: boolean;
 };
 
 /** Estado de la configuración de Resend, sin exponer secretos. */
 export async function getResendConfig(): Promise<ResendConfig> {
-  const [configured, dailyLimit, webhookSecret] = await Promise.all([
+  const [configured, dailyLimit, monthlyLimit, rampEnabled, webhookSecret] = await Promise.all([
     hasResendApiKey(),
     getResendDailyLimit(),
+    getResendMonthlyLimit(),
+    isRampEnabled(),
     readRaw(SETTING_KEYS.RESEND_WEBHOOK_SECRET),
   ]);
 
-  return { configured, dailyLimit, hasWebhookSecret: webhookSecret !== null };
+  return { configured, dailyLimit, monthlyLimit, rampEnabled, hasWebhookSecret: webhookSecret !== null };
 }
 
 // --- Dominio de seguimiento --------------------------------------------------
@@ -163,4 +168,57 @@ export async function getTrackingConfig(): Promise<TrackingConfig> {
     baseUrl,
     cnameTarget: new URL(env.appUrl).host,
   };
+}
+
+// --- Identidad en el pie de los correos --------------------------------------
+
+/**
+ * Empresa y dirección postal que cierran cada correo. La ley de Estados Unidos
+ * (CAN-SPAM) exige la dirección, así que sin ella no se envía ninguna campaña.
+ */
+export async function getMailIdentity(): Promise<{ company: string; address: string }> {
+  const [company, address] = await Promise.all([
+    readRaw(SETTING_KEYS.MAIL_COMPANY),
+    readRaw(SETTING_KEYS.MAIL_ADDRESS),
+  ]);
+  return { company: company?.trim() || "Eture Sports", address: address?.trim() ?? "" };
+}
+
+export async function setMailIdentity(identity: { company: string; address: string }): Promise<void> {
+  await write(SETTING_KEYS.MAIL_COMPANY, identity.company.trim());
+  await write(SETTING_KEYS.MAIL_ADDRESS, identity.address.trim());
+}
+
+/**
+ * Tope de campañas cada 30 días. El plan de Resend se comparte con el CRM: si las
+ * campañas lo agotaran, dejarían de salir los correos del CRM.
+ */
+export async function getResendMonthlyLimit(): Promise<number> {
+  const parsed = Number.parseInt((await readRaw(SETTING_KEYS.RESEND_MONTHLY_LIMIT)) ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : RESEND_DEFAULT_MONTHLY_LIMIT;
+}
+
+export async function setResendMonthlyLimit(limit: number): Promise<void> {
+  await write(SETTING_KEYS.RESEND_MONTHLY_LIMIT, String(Math.max(1, Math.trunc(limit))));
+}
+
+// --- Arranque gradual y freno ------------------------------------------------
+
+export async function isRampEnabled(): Promise<boolean> {
+  return (await readRaw(SETTING_KEYS.RAMP_ENABLED)) !== "false";
+}
+
+export async function setRampEnabled(enabled: boolean): Promise<void> {
+  await write(SETTING_KEYS.RAMP_ENABLED, String(enabled));
+}
+
+/** Desde cuándo cuenta el freno, tras reanudar a conciencia. */
+export async function getSafetyResetAt(): Promise<Date | null> {
+  const stored = await readRaw(SETTING_KEYS.SAFETY_RESET_AT);
+  const parsed = stored ? new Date(stored) : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+}
+
+export async function resetSafety(at = new Date()): Promise<void> {
+  await write(SETTING_KEYS.SAFETY_RESET_AT, at.toISOString());
 }

@@ -54,7 +54,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         campaignId: id,
         position,
         delayHours,
-        condition: parsed.data.condition ?? SEQUENCE_CONDITION.NO_OPEN,
+        condition: parsed.data.condition ?? SEQUENCE_CONDITION.NO_CLICK,
         subject: parsed.data.subject ?? "",
         html: parsed.data.html ?? DEFAULT_FOLLOWUP_HTML,
         senderId: parsed.data.senderId ?? null,

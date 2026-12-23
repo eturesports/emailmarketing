@@ -1,20 +1,29 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { ApiError, requireApiUser } from "@/lib/auth";
+import { ApiError, isAdmin, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
-import { CAMPAIGN_STATUS, RECIPIENT_STATUS } from "@/lib/constants";
-import { buildQueue, getPoolCapacity, processCampaign, sendTestEmail } from "@/lib/sender";
+import { CAMPAIGN_STATUS, RECIPIENT_STATUS, TRANSPORT } from "@/lib/constants";
+import {
+  MIXED_SENDERS_MESSAGE,
+  buildQueue,
+  getCampaignSenders,
+  getPoolCapacity,
+  processCampaign,
+  sendTestEmail,
+  type BuildQueueResult,
+} from "@/lib/sender";
+import { getSafetyStatus } from "@/lib/safety";
+import { getMailIdentity, hasResendApiKey, resetSafety } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
-// El envío llama a la API de Gmail una vez por destinatario del primer lote.
 export const maxDuration = 60;
 
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("send") }),
   z.object({ action: z.literal("pause") }),
-  z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("resume"), acknowledgeSafety: z.boolean().optional() }),
   z.object({ action: z.literal("cancelSchedule") }),
   z.object({ action: z.literal("schedule"), scheduledAt: z.string() }),
   z.object({ action: z.literal("test"), email: z.string() }),
@@ -25,7 +34,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: NextRequest, { params }: Params) {
   return handleApi(async () => {
-    await requireApiUser();
+    const user = await requireApiUser();
     const { id } = await params;
 
     const campaign = await prisma.campaign.findUnique({
@@ -57,11 +66,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
       case "send": {
         assertReadyToSend(campaign);
-        const queue = await buildQueue(id);
-
-        if (queue.total === 0) {
-          throw new ApiError(400, "No hay destinatarios: las listas seleccionadas están vacías o todos están de baja.");
-        }
+        await assertResendReady(id);
+        const queue = await queueOrFail(id);
 
         const capacity = await getPoolCapacity(id);
         const unusable = capacity.senders.filter((sender) => !sender.ready);
@@ -88,7 +94,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           capacity,
           warning:
             capacity.totalRemaining < queue.total
-              ? `La capacidad actual (${capacity.totalRemaining} envíos entre ${capacity.senders.length} cuenta(s)) no cubre los ${queue.total} destinatarios. El resto saldrá según se libere cuota. Para acabar antes, añade cuentas al grupo de remitentes o pásalas al relay SMTP.`
+              ? `La capacidad actual (${capacity.totalRemaining} envíos entre ${capacity.senders.length} cuenta(s)) no cubre los ${queue.total} destinatarios. El resto saldrá solo según se libere cuota.`
               : null,
         };
       }
@@ -102,10 +108,8 @@ export async function POST(request: NextRequest, { params }: Params) {
           throw new ApiError(400, "La fecha programada tiene que estar en el futuro.");
         }
 
-        const queue = await buildQueue(id);
-        if (queue.total === 0) {
-          throw new ApiError(400, "No hay destinatarios: las listas seleccionadas están vacías o todos están de baja.");
-        }
+        await assertResendReady(id);
+        const queue = await queueOrFail(id);
 
         await prisma.campaign.update({
           where: { id },
@@ -137,6 +141,19 @@ export async function POST(request: NextRequest, { params }: Params) {
         if (campaign.status !== CAMPAIGN_STATUS.PAUSED) {
           throw new ApiError(409, "Esta campaña no está pausada.");
         }
+
+        if (await usesResend(id)) {
+          await assertResendReady(id);
+          const safety = await getSafetyStatus();
+          if (safety.tripped) {
+            if (!isAdmin(user)) {
+              throw new ApiError(403, `${safety.reason} Sólo un administrador puede reanudar el envío.`);
+            }
+            if (!body.acknowledgeSafety) return { ok: false, needsAcknowledgement: safety.reason };
+            await resetSafety();
+          }
+        }
+
         await prisma.campaign.update({
           where: { id },
           data: { status: CAMPAIGN_STATUS.SENDING, lastError: null },
@@ -169,6 +186,36 @@ export async function POST(request: NextRequest, { params }: Params) {
       }
     }
   });
+}
+
+async function usesResend(campaignId: string): Promise<boolean> {
+  const senders = await getCampaignSenders(campaignId);
+  return senders.some((sender) => sender.transport === TRANSPORT.RESEND);
+}
+
+/** Lo que haría pausarse la campaña nada más empezar, dicho antes de lanzarla. */
+async function assertResendReady(campaignId: string): Promise<void> {
+  const senders = await getCampaignSenders(campaignId);
+  const resend = senders.filter((sender) => sender.transport === TRANSPORT.RESEND).length;
+  if (resend === 0) return;
+
+  if (resend < senders.length) throw new ApiError(400, MIXED_SENDERS_MESSAGE);
+  if (!(await hasResendApiKey())) throw new ApiError(400, "Falta la clave de Resend. Añádela en Ajustes.");
+  if (!(await getMailIdentity()).address) {
+    throw new ApiError(400, "Falta la dirección postal del pie, obligatoria en Estados Unidos. Añádela en Ajustes.");
+  }
+}
+
+async function queueOrFail(campaignId: string): Promise<BuildQueueResult> {
+  const queue = await buildQueue(campaignId);
+  if (queue.total > 0) return queue;
+
+  throw new ApiError(
+    400,
+    queue.skippedNoConsent > 0
+      ? `No se puede enviar a nadie: a ${queue.skippedNoConsent} contacto(s) les falta el origen o la fecha del permiso.`
+      : "No hay destinatarios: las listas seleccionadas están vacías o todos están de baja.",
+  );
 }
 
 function assertReadyToSend(campaign: { status: string; subject: string; html: string; lists: unknown[] }): void {

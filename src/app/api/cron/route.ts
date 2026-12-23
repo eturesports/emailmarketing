@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { runQueue } from "@/lib/sender";
+import { pruneOldBuckets } from "@/lib/quota";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
 
@@ -46,9 +47,11 @@ async function run(request: NextRequest): Promise<NextResponse> {
 
   try {
     const result = await runQueue();
+    if (!result.busy) await pruneOldBuckets();
     return NextResponse.json({
       ok: true,
       durationMs: Date.now() - started,
+      busy: result.busy,
       activated: result.activated,
       followUps: result.followUps,
       campaigns: result.processed,
