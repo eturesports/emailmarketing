@@ -68,6 +68,8 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
           phone: contact.phone,
           country: contact.country,
           notes: contact.notes,
+          consentSource: contact.consentSource,
+          consentAt: contact.consentAt?.toISOString().slice(0, 10) ?? null,
           status: contact.status,
           customFields: parseCustomFields(contact.customFields),
           listIds: contact.memberships.map((membership) => membership.listId),

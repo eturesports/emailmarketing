@@ -1,6 +1,6 @@
 # Eture Mailer
 
-Plataforma de email marketing de **Eture Esports**, al estilo de Mailmeteor, que
+Plataforma de email marketing de **Eture Sports**, al estilo de Mailmeteor, que
 envía las campañas **a través de Gmail (Google Workspace)** en lugar de un
 proveedor externo.
 
@@ -156,11 +156,16 @@ Gmail, y las campañas grandes van por Resend.
 
 Configuración (sólo administradores, en **Ajustes → Resend**):
 
-1. Verifica `eturesports.com` en Resend (registros SPF y DKIM).
-2. Pega la clave de API. Se valida contra Resend antes de guardarse — y se
-   rechaza si no hay ningún dominio verificado, que es el fallo más habitual.
-3. Crea un webhook en Resend apuntando a `{APP_URL}/api/webhooks/resend` con los
-   eventos `email.bounced` y `email.complained`, y pega su secreto.
+1. Verifica en Resend el subdominio desde el que saldrán las campañas (SPF y
+   DKIM). Mejor uno sólo para marketing: si su reputación se resiente, no arrastra
+   los correos del CRM ni los de las personas.
+2. Pega la clave de API. Se valida contra Resend antes de guardarse, y se
+   rechaza si no hay ningún dominio verificado.
+3. Crea un webhook **nuevo** en Resend apuntando a `{APP_URL}/api/webhooks/resend`
+   con los eventos `email.bounced`, `email.complained`, `email.suppressed` y
+   `email.failed`, y pega su secreto. El webhook del CRM no se toca.
+4. En **Ajustes → Pie de los correos**, escribe la dirección postal. Sin ella no
+   sale ninguna campaña: la ley de Estados Unidos (CAN-SPAM) la exige.
 
 Ese último paso es el que más aporta: **con Gmail no hay forma de enterarse de
 un rebote**, así que la base se degrada campaña tras campaña. Con el webhook, un
@@ -172,8 +177,24 @@ Las peticiones se firman con el esquema de Svix y se verifican antes de tocar
 nada; una firma inválida o una petición de hace más de cinco minutos se
 rechazan con un 401.
 
-Los envíos por Resend llevan una clave de idempotencia por destinatario, de modo
-que un reintento tras un fallo de red no puede duplicar un correo.
+**Qué controla el envío por Resend**
+
+- **Permiso.** Sólo recibe quien tiene origen y fecha de permiso. Al importar sin
+  esos datos el contacto se guarda, pero queda como «Sin permiso».
+- **Lotes de 100 sin duplicados.** Cada lote se guarda en `SendBatch` antes de
+  pedirlo. Si la respuesta se pierde, se repite el mismo cuerpo con la misma clave
+  de idempotencia, que Resend recuerda 24 h. Pasado ese plazo los contactos quedan
+  «Sin confirmar»: es preferible no saberlo a escribirles dos veces.
+- **Direcciones inválidas.** Resend rechaza el lote entero por una sola; se parte
+  por la mitad hasta aislarla y las demás salen.
+- **Arranque gradual.** 150 correos el primer día y sube cada día de envío.
+- **Topes.** El diario y otro de 30 días (45.000), por debajo del plan porque el
+  CRM comparte la cuenta.
+- **Freno.** Con un 3 % de rebotes o un 0,06 % de quejas en 30 días las campañas
+  se pausan, antes de los límites de Resend (4 % y 0,08 %). Sólo un administrador
+  puede reanudar.
+- **Horario.** De lunes a viernes, de 10:00 a 18:00 de Nueva York, salvo que se
+  desactive en la campaña.
 
 ---
 
@@ -290,6 +311,7 @@ bloquean muchos clientes de correo.
 ### 1. Requisitos
 
 - Node.js 20.9 o superior.
+- PostgreSQL.
 - Una cuenta de Google Workspace del dominio de Eture.
 
 ### 2. Instalar
@@ -330,7 +352,7 @@ esos dominios podrán entrar.
 ### 5. Base de datos y arranque
 
 ```bash
-npm run db:push    # crea el esquema (SQLite en prisma/dev.db)
+npm run db:deploy  # crea las tablas en la base de DATABASE_URL
 npm run db:seed    # listas y plantillas de ejemplo
 npm run dev
 ```
@@ -369,27 +391,14 @@ seguimiento y de baja que viajan dentro de cada correo: si apunta a `localhost`,
 ni el píxel de apertura ni el enlace de baja funcionarán en el buzón del
 destinatario.
 
-### PostgreSQL en lugar de SQLite
+### Vercel
 
-SQLite es suficiente para el uso de un equipo, pero si despliegas en Vercel
-necesitas una base gestionada (el sistema de ficheros es efímero). El cambio son
-dos líneas:
-
-```prisma
-// prisma/schema.prisma
-datasource db {
-  provider = "postgresql"   // antes: "sqlite"
-  url      = env("DATABASE_URL")
-}
-```
-
-```bash
-DATABASE_URL="postgresql://usuario:clave@host:5432/eture_mailer"
-npm run db:push
-```
-
-El esquema no usa enums nativos ni arrays, así que es compatible con ambos
-motores sin más cambios.
+1. Crea el proyecto desde este repositorio y conéctale una base PostgreSQL del
+   Marketplace (por ejemplo, Neon). `DATABASE_URL` debe estar definida también
+   durante la compilación: `vercel-build` aplica ahí las migraciones.
+2. Define el resto de variables de `.env.example`. `ALLOWED_DOMAINS` es
+   imprescindible: vacía, podría entrar cualquier cuenta de Google.
+3. `vercel.json` llama a `/api/cron` cada 5 minutos con `CRON_SECRET`.
 
 ---
 
@@ -411,10 +420,15 @@ src/
     db.ts                 Cliente Prisma
     gmail.ts              Construcción del MIME y envío
     google.ts             OAuth y refresco de tokens
-    import.ts             Lectura de CSV/Excel e importación
+    consent.ts            Qué cuenta como permiso y lectura de sus fechas
+    import.ts             Importación de filas a la base de datos
+    spreadsheet.ts        Lectura de CSV/Excel, en el navegador
     merge.ts              Motor de etiquetas de combinación
     quota.ts              Cuota en ventana móvil de 24 h
     resend.ts             Cliente de Resend y verificación de webhooks
+    resend-campaign.ts    Envío por lotes con Resend
+    resend-events.ts      Rebotes y quejas que avisa Resend
+    ramp.ts, safety.ts    Arranque gradual y freno
     tracking-domain.ts    Verificación del dominio de seguimiento propio
     verify.ts             Comprobación de direcciones (MX, erratas, desechables)
     sender.ts             Cola de envío, grupo de remitentes y ritmo
@@ -456,7 +470,8 @@ scripts/worker.ts         Worker de envío para servidor propio
 | `npm run dev` | Servidor de desarrollo |
 | `npm run build` / `npm start` | Compilar y servir en producción |
 | `npm run typecheck` | Comprobación de tipos |
-| `npm run db:push` | Aplicar el esquema a la base de datos |
+| `npm run db:deploy` | Aplicar las migraciones a la base de datos |
+| `npm test` | Pruebas; necesitan una base PostgreSQL de pruebas en `TEST_DATABASE_URL`, que se vacía |
 | `npm run db:studio` | Explorador visual de la base de datos |
 | `npm run db:seed` | Listas y plantillas de ejemplo |
 | `npm run worker` | Procesar la cola de envío |

@@ -18,6 +18,7 @@ export type ReportCampaign = {
   openCount: number;
   clickCount: number;
   unsubCount: number;
+  bounceCount: number;
   lastError: string | null;
 };
 
@@ -58,21 +59,26 @@ export function CampaignReport({
     return () => clearInterval(timer);
   }, [isSending, router]);
 
-  async function act(action: string) {
+  async function act(action: string, extra: Record<string, unknown> = {}) {
     setBusy(action);
     setError(null);
 
     const response = await fetch(`/api/campaigns/${campaign.id}/actions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, ...extra }),
     });
 
+    const data = await response.json().catch(() => ({}));
     setBusy(null);
 
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
       setError(data.error ?? "No se ha podido completar la acción.");
+      return;
+    }
+    if (data.needsAcknowledgement) {
+      const question = `${data.needsAcknowledgement}\n\nReanudar sin limpiar la lista puede costar la cuenta de Resend. ¿Has revisado los contactos y quieres seguir?`;
+      if (confirm(question)) await act(action, { acknowledgeSafety: true });
       return;
     }
     router.refresh();
@@ -114,7 +120,7 @@ export function CampaignReport({
         <StatCard
           label="Bajas"
           value={campaign.sentCount ? formatPercent(rate(campaign.unsubCount, campaign.sentCount)) : "—"}
-          sub={`${formatNumber(campaign.unsubCount)} bajas · ${formatNumber(campaign.failedCount)} fallos`}
+          sub={`${formatNumber(campaign.unsubCount)} bajas · ${formatNumber(campaign.bounceCount)} rebotes · ${formatNumber(campaign.failedCount)} fallos`}
           tone={campaign.failedCount > 0 ? "warning" : "neutral"}
         />
       </div>
@@ -159,8 +165,8 @@ export function CampaignReport({
 
           {isSending ? (
             <p className="mt-3 text-xs text-ink-faint">
-              El envío continúa en segundo plano aunque cierres esta página, al ritmo configurado y respetando la cuota
-              diaria de Gmail.
+              El envío continúa en segundo plano aunque cierres esta página, al ritmo configurado y respetando el tope
+              diario.
             </p>
           ) : null}
         </Card>

@@ -304,8 +304,8 @@ model Recipient {
 
   /// Copia de `stepId` con un valor centinela para el envío inicial.
   ///
-  /// Existe sólo para la restricción de unicidad: tanto SQLite como PostgreSQL
-  /// consideran distintos dos NULL en un índice único, así que una columna
+  /// Existe sólo para la restricción de unicidad: PostgreSQL considera
+  /// distintos dos NULL en un índice único, así que una columna
   /// nullable no impediría encolar dos veces el mismo envío inicial.
   stepKey String @default("initial")
 

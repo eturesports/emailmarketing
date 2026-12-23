@@ -66,7 +66,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 }
 
 const DEFAULT_FOLLOWUP_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#111827;max-width:600px;margin:0 auto;">
-  <p>Hola {{firstName | equipo}},</p>
-  <p>Te escribo por si el correo anterior se te pasó.</p>
-  <p>Un saludo,<br />El equipo de Eture Esports</p>
+  <p>Hi {{firstName | there}},</p>
+  <p>Just following up in case you missed my last email.</p>
+  <p>Best regards,<br />The Eture Sports team</p>
 </div>`;

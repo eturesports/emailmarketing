@@ -6,8 +6,7 @@ import { env } from "./env";
  *
  * Un refresh token permite enviar correo en nombre del usuario de forma
  * indefinida, así que no se almacena en claro: si alguien se lleva una copia
- * del fichero SQLite (o un volcado de Postgres) sin la ENCRYPTION_KEY, los
- * tokens no le sirven de nada.
+ * de la base de datos sin la ENCRYPTION_KEY, los tokens no le sirven de nada.
  *
  * Formato: v1:<iv base64url>:<authTag base64url>:<ciphertext base64url>
  */

@@ -5,18 +5,21 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { getCapacity } from "@/lib/quota";
 import { transportReadiness } from "@/lib/transport";
-import { TRANSPORT_LIMITS, type Transport } from "@/lib/constants";
+import { TRANSPORT, TRANSPORT_LIMITS, type Transport } from "@/lib/constants";
 import { CampaignEditor } from "@/components/campaign-editor";
 import { CampaignReport } from "@/components/campaign-report";
 import { PageHeader, StatusBadge } from "@/components/ui";
 import { IconChevronLeft } from "@/components/icons";
 import {
   CAMPAIGN_STATUS,
+  CONTACT_STATUS,
+  VERIFICATION,
   CAMPAIGN_STATUS_LABELS,
   EVENT_TYPE,
   RECIPIENT_STATUS,
   type CampaignStatus,
 } from "@/lib/constants";
+import { CONSENT_FILTER } from "@/lib/consent";
 import { parseCustomFields } from "@/lib/merge";
 import { formatDateTime } from "@/lib/utils";
 
@@ -72,7 +75,21 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
     const [lists, senderAccounts, sampleContacts] = await Promise.all([
       prisma.contactList.findMany({
         orderBy: { name: "asc" },
-        include: { _count: { select: { memberships: true } } },
+        include: {
+          _count: {
+            select: {
+              memberships: {
+                where: {
+                  contact: {
+                    status: CONTACT_STATUS.SUBSCRIBED,
+                    verification: { not: VERIFICATION.INVALID },
+                    ...CONSENT_FILTER,
+                  },
+                },
+              },
+            },
+          },
+        },
       }),
       prisma.sender.findMany({ where: { isActive: true }, orderBy: { label: "asc" }, include: { user: true } }),
       // Muestra pequeña sólo para ofrecer los campos personalizados como
@@ -90,6 +107,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
         id: entry.sender.id,
         email: entry.sender.fromEmail,
         name: entry.sender.label,
+        isResend: transport === TRANSPORT.RESEND,
         transportLabel: TRANSPORT_LIMITS[transport]?.label ?? transport,
         used: entry.used,
         limit: entry.limit,
@@ -118,9 +136,10 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             trackOpens: campaign.trackOpens,
             trackClicks: campaign.trackClicks,
             includeUnsubscribe: campaign.includeUnsubscribe,
+            businessHoursOnly: campaign.businessHoursOnly,
             sendRatePerHour: campaign.sendRatePerHour,
             status: campaign.status,
-            scheduledAt: campaign.scheduledAt ? toLocalInputValue(campaign.scheduledAt) : null,
+            scheduledAt: campaign.scheduledAt?.toISOString() ?? null,
             listIds: campaign.lists.map((entry) => entry.listId),
             senderIds: campaign.senders.map((entry) => entry.senderId),
             totalRecipients: campaign.totalRecipients,
@@ -182,6 +201,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
           openCount: campaign.openCount,
           clickCount: campaign.clickCount,
           unsubCount: campaign.unsubCount,
+          bounceCount: campaign.bounceCount,
           lastError: campaign.lastError,
         }}
         recipients={recipients.map((recipient) => ({
@@ -201,13 +221,4 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
       />
     </>
   );
-}
-
-/**
- * `<input type="datetime-local">` espera la hora local sin zona horaria, así
- * que se formatea manualmente en lugar de usar toISOString (que da UTC).
- */
-function toLocalInputValue(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

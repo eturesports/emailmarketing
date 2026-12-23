@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Badge, Button, Card, CardHeader, Input, Select } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, Input, Select } from "./ui";
 import { IconCheck } from "./icons";
 import { ROLE_LABELS } from "@/lib/constants";
 import { formatNumber } from "@/lib/utils";
@@ -26,8 +26,12 @@ export type TrackingConfigView = {
 export type ResendConfigView = {
   configured: boolean;
   dailyLimit: number;
+  monthlyLimit: number;
+  rampEnabled: boolean;
   hasWebhookSecret: boolean;
 };
+
+export type SafetyView = { sent: number; bounced: number; complained: number; reason: string | null };
 
 /**
  * Ajustes de la instalación.
@@ -42,6 +46,9 @@ export function SettingsForm({
   currentUserId,
   resendConfig,
   trackingConfig,
+  mailIdentity,
+  safety,
+  todayLimit,
   appUrl,
 }: {
   team: TeamMember[];
@@ -49,6 +56,10 @@ export function SettingsForm({
   currentUserId: string;
   resendConfig: ResendConfigView;
   trackingConfig: TrackingConfigView;
+  mailIdentity: { company: string; address: string };
+  safety: SafetyView;
+  /** Tope de Resend de hoy, ya con el arranque gradual. */
+  todayLimit: number;
   appUrl: string;
 }) {
   const router = useRouter();
@@ -64,6 +75,30 @@ export function SettingsForm({
   const [savingResend, setSavingResend] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
+  const [identity, setIdentity] = useState(mailIdentity);
+  const [savingIdentity, setSavingIdentity] = useState(false);
+
+  async function saveIdentity(event: React.FormEvent) {
+    event.preventDefault();
+    setSavingIdentity(true);
+    setMessage(null);
+
+    const response = await fetch("/api/settings/identity", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(identity),
+    });
+    const payload = await response.json().catch(() => ({}));
+    setSavingIdentity(false);
+
+    setMessage(
+      response.ok
+        ? { tone: "success", text: "Pie de los correos guardado." }
+        : { tone: "danger", text: payload.error ?? "No se ha podido guardar el pie." },
+    );
+    if (response.ok) router.refresh();
+  }
+
   async function saveResend(event: React.FormEvent) {
     event.preventDefault();
     setSavingResend(true);
@@ -74,6 +109,8 @@ export function SettingsForm({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         dailyLimit: resend.dailyLimit,
+        monthlyLimit: resend.monthlyLimit,
+        rampEnabled: resend.rampEnabled,
         // Vacío significa «no la cambies», para no obligar a reescribirla.
         ...(resendKey.trim() ? { apiKey: resendKey.trim() } : {}),
         ...(resendWebhook.trim() ? { webhookSecret: resendWebhook.trim() } : {}),
@@ -91,6 +128,8 @@ export function SettingsForm({
     setResend({
       configured: payload.configured,
       dailyLimit: payload.dailyLimit,
+      monthlyLimit: payload.monthlyLimit,
+      rampEnabled: payload.rampEnabled,
       hasWebhookSecret: payload.hasWebhookSecret,
     });
     setResendKey("");
@@ -154,6 +193,46 @@ export function SettingsForm({
   return (
     <div className="space-y-4">
       {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
+
+      {isAdmin ? (
+        <Card>
+          <CardHeader
+            title="Pie de los correos"
+            description="Quién envía y desde dónde. La ley de Estados Unidos obliga a incluir la dirección postal."
+            action={mailIdentity.address ? null : <Badge tone="warning">Falta la dirección</Badge>}
+          />
+          <form onSubmit={saveIdentity} className="space-y-4 p-5">
+            <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+              <div>
+                <label className="label" htmlFor="mailCompany">
+                  Empresa
+                </label>
+                <Input
+                  id="mailCompany"
+                  value={identity.company}
+                  onChange={(event) => setIdentity((current) => ({ ...current, company: event.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="mailAddress">
+                  Dirección postal completa
+                </label>
+                <Input
+                  id="mailAddress"
+                  value={identity.address}
+                  placeholder="Calle, número, código postal, ciudad, país"
+                  onChange={(event) => setIdentity((current) => ({ ...current, address: event.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" variant="secondary" disabled={savingIdentity}>
+                {savingIdentity ? "Guardando…" : "Guardar pie"}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      ) : null}
 
       {isAdmin ? (
         <Card>
@@ -276,7 +355,7 @@ export function SettingsForm({
         <Card>
           <CardHeader
             title="Resend"
-            description="Salida alternativa a Google para volúmenes que Workspace no cubre. Es común a todo el equipo."
+            description="La vía de las campañas. Es común a todo el equipo."
             action={
               resend.configured ? (
                 <Badge tone="success">
@@ -291,9 +370,8 @@ export function SettingsForm({
 
           <form onSubmit={saveResend} className="space-y-4 p-5">
             <p className="text-xs text-ink-muted">
-              Resend no limita por dirección: el techo lo marca el plan contratado. Antes de usarlo hay que verificar{" "}
-              <strong className="text-ink">eturesports.com</strong> en Resend (SPF y DKIM). Después podrás crear
-              remitentes con esa vía en{" "}
+              Se paga por correo enviado, no por contacto. El dominio del remitente tiene que estar verificado en
+              Resend. Los remitentes se crean en{" "}
               <a href="/remitentes" className="text-brand hover:underline">
                 Remitentes
               </a>
@@ -320,7 +398,7 @@ export function SettingsForm({
 
               <div>
                 <label className="label" htmlFor="resendLimit">
-                  Tope diario según tu plan
+                  Tope diario
                 </label>
                 <Input
                   id="resendLimit"
@@ -329,11 +407,40 @@ export function SettingsForm({
                   value={resend.dailyLimit}
                   onChange={(event) => setResend((current) => ({ ...current, dailyLimit: Number(event.target.value) }))}
                 />
+              </div>
+
+              <div>
+                <label className="label" htmlFor="resendMonthly">
+                  Tope de campañas cada 30 días
+                </label>
+                <Input
+                  id="resendMonthly"
+                  type="number"
+                  min={1}
+                  value={resend.monthlyLimit}
+                  onChange={(event) =>
+                    setResend((current) => ({ ...current, monthlyLimit: Number(event.target.value) }))
+                  }
+                />
                 <p className="mt-1 text-xs text-ink-faint">
-                  Sirve para avisar antes de lanzar una campaña que se saldría del plan.
+                  Déjalo por debajo del plan: el CRM usa la misma cuenta y se quedaría sin correos.
                 </p>
               </div>
             </div>
+
+            <Checkbox
+              label="Arranque gradual"
+              description="150 correos el primer día y sube cada día de envío. Quitarlo antes de tiempo lleva los correos a spam."
+              checked={resend.rampEnabled}
+              onChange={(event) => setResend((current) => ({ ...current, rampEnabled: event.target.checked }))}
+            />
+
+            <Alert tone={safety.reason ? "danger" : "info"}>
+              Tope de hoy: <strong>{formatNumber(todayLimit)}</strong> correos. Últimos 30 días:{" "}
+              {formatNumber(safety.sent)} enviados, {formatNumber(safety.bounced)} rebotes y{" "}
+              {formatNumber(safety.complained)} quejas.{" "}
+              {safety.reason ?? "Las campañas se paran solas antes de llegar a los límites de Resend."}
+            </Alert>
 
             <div className="border-t border-line pt-4">
               <label className="label" htmlFor="resendWebhook">
@@ -352,7 +459,8 @@ export function SettingsForm({
                 <code className="rounded bg-surface-3 px-1 font-mono text-[11px] text-brand">
                   {appUrl}/api/webhooks/resend
                 </code>{" "}
-                con los eventos <strong>bounced</strong> y <strong>complained</strong>. Es lo que permite retirar solos
+                con los eventos <strong>bounced</strong>, <strong>complained</strong>, <strong>suppressed</strong> y{" "}
+                <strong>failed</strong>. Es lo que permite retirar solos
                 a los contactos que rebotan o marcan el correo como spam — algo que Gmail no informa.
               </p>
             </div>

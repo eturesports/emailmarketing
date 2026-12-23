@@ -5,8 +5,9 @@ import { isAdmin, requireUser } from "@/lib/auth";
 import { Card, CardHeader, PageHeader } from "@/components/ui";
 import { SettingsForm } from "@/components/settings-form";
 import { env } from "@/lib/env";
-import { aggregateCapacity, getCapacity } from "@/lib/quota";
-import { getResendConfig, getTrackingConfig } from "@/lib/settings";
+import { aggregateCapacity, getCapacity, getResendCeiling } from "@/lib/quota";
+import { getSafetyStatus } from "@/lib/safety";
+import { getMailIdentity, getResendConfig, getTrackingConfig } from "@/lib/settings";
 import { formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Ajustes" };
@@ -16,7 +17,7 @@ export default async function SettingsPage() {
   const user = await requireUser();
   const admin = isAdmin(user);
 
-  const [team, senders, resendConfig, trackingConfig] = await Promise.all([
+  const [team, senders, resendConfig, trackingConfig, mailIdentity, safety, todayLimit] = await Promise.all([
     admin
       ? prisma.user.findMany({
           orderBy: [{ role: "asc" }, { email: "asc" }],
@@ -26,6 +27,9 @@ export default async function SettingsPage() {
     prisma.sender.findMany({ where: { isActive: true } }),
     getResendConfig(),
     getTrackingConfig(),
+    getMailIdentity(),
+    getSafetyStatus(),
+    getResendCeiling(),
   ]);
 
   const capacity = await getCapacity(senders);
@@ -48,6 +52,9 @@ export default async function SettingsPage() {
         currentUserId={user.id}
         resendConfig={resendConfig}
         trackingConfig={trackingConfig}
+        mailIdentity={mailIdentity}
+        safety={safety}
+        todayLimit={todayLimit}
         appUrl={env.appUrl}
       />
 

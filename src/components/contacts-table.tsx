@@ -20,6 +20,7 @@ export type ContactRow = {
   lastName: string | null;
   company: string | null;
   status: string;
+  hasConsent: boolean;
   verification: string;
   verificationReason: string | null;
   createdAt: string;
@@ -38,7 +39,7 @@ export function ContactsTable({
 }: {
   contacts: ContactRow[];
   lists: ListOption[];
-  filters: { q: string; status: string; listId: string; verification: string };
+  filters: { q: string; status: string; listId: string; verification: string; consent: string };
   total: number;
   page: number;
   pageSize: number;
@@ -62,6 +63,7 @@ export function ContactsTable({
     if (filters.status) params.set("status", filters.status);
     if (filters.listId) params.set("listId", filters.listId);
     if (filters.verification) params.set("verification", filters.verification);
+    if (filters.consent) params.set("consent", filters.consent);
     return params.toString();
   }, [filters]);
 
@@ -73,6 +75,7 @@ export function ContactsTable({
     if (merged.status) params.set("status", merged.status);
     if (merged.listId) params.set("listId", merged.listId);
     if (merged.verification) params.set("verification", merged.verification);
+    if (merged.consent) params.set("consent", merged.consent);
     if (next.page && next.page > 1) params.set("page", String(next.page));
 
     startTransition(() => router.push(`/contactos${params.toString() ? `?${params}` : ""}`));
@@ -205,6 +208,17 @@ export function ContactsTable({
                 {label}
               </option>
             ))}
+          </Select>
+
+          <Select
+            value={filters.consent}
+            onChange={(event) => applyFilters({ consent: event.target.value, page: 1 })}
+            aria-label="Filtrar por permiso"
+            className="w-auto min-w-[130px]"
+          >
+            <option value="">Permiso</option>
+            <option value="si">Con permiso</option>
+            <option value="no">Sin permiso</option>
           </Select>
 
           <a
@@ -367,6 +381,11 @@ export function ContactsTable({
                         >
                           {CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status}
                         </Badge>
+                        {contact.hasConsent ? null : (
+                          <span className="ml-1" title="Falta el origen o la fecha del permiso: no recibe campañas.">
+                            <Badge tone="warning">Sin permiso</Badge>
+                          </span>
+                        )}
                       </Td>
                       <Td>
                         {contact.verification === "UNKNOWN" ? (
@@ -449,6 +468,8 @@ export function NewContactForm({ lists }: { lists: ListOption[] }) {
         firstName: String(form.get("firstName") ?? "") || undefined,
         lastName: String(form.get("lastName") ?? "") || undefined,
         company: String(form.get("company") ?? "") || undefined,
+        consentSource: String(form.get("consentSource") ?? "") || undefined,
+        consentAt: String(form.get("consentAt") ?? "") || undefined,
         listIds,
       }),
     });
@@ -508,6 +529,21 @@ export function NewContactForm({ lists }: { lists: ListOption[] }) {
               Empresa
             </label>
             <Input id="new-company" name="company" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label" htmlFor="new-consent-source">
+                Origen del permiso
+              </label>
+              <Input id="new-consent-source" name="consentSource" placeholder="Formulario web" />
+            </div>
+            <div>
+              <label className="label" htmlFor="new-consent-at">
+                Fecha del permiso
+              </label>
+              <Input id="new-consent-at" name="consentAt" type="date" />
+            </div>
           </div>
 
           {lists.length > 0 ? (

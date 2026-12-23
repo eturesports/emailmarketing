@@ -5,28 +5,38 @@ import { useRef, useState } from "react";
 import { Alert, Button, Card, CardHeader, Checkbox, Input, Select, Spinner, Table, Td, Th } from "./ui";
 import { IconCheck, IconUpload } from "./icons";
 import { MAPPABLE_FIELDS } from "@/lib/constants";
-import { formatNumber } from "@/lib/utils";
+import { formatDate, formatNumber } from "@/lib/utils";
+import { parseConsentDate, type DateOrder } from "@/lib/consent";
+import type { ImportResult } from "@/lib/import";
 
-type PreviewResponse = {
+type LoadedFile = {
   filename: string;
   headers: string[];
-  mapping: Record<string, string>;
   totalRows: number;
   truncated: boolean;
   preview: Array<Record<string, string>>;
   rows: Array<Record<string, string>>;
 };
 
-type ImportResponse = {
-  imported: number;
-  updated: number;
-  skipped: number;
-  invalid: number;
-  verifiedInvalid: number;
-  verifiedRisky: number;
-  totalRows: number;
-  errors: Array<{ row: number; email: string; reason: string }>;
-};
+const MAX_SHOWN_ERRORS = 100;
+
+function addResults(total: ImportResult | null, chunk: ImportResult): ImportResult {
+  if (!total) return chunk;
+  const sum = { ...chunk, errors: [...total.errors, ...chunk.errors].slice(0, MAX_SHOWN_ERRORS) };
+  for (const key of [
+    "totalRows",
+    "imported",
+    "updated",
+    "skipped",
+    "invalid",
+    "verifiedInvalid",
+    "verifiedRisky",
+    "withoutConsent",
+  ] as const) {
+    sum[key] = total[key] + chunk[key];
+  }
+  return sum;
+}
 
 type Step = "upload" | "map" | "done";
 
@@ -38,38 +48,47 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  const [data, setData] = useState<PreviewResponse | null>(null);
+  const [data, setData] = useState<LoadedFile | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [selectedLists, setSelectedLists] = useState<string[]>([]);
   const [newListName, setNewListName] = useState("");
   const [updateExisting, setUpdateExisting] = useState(true);
-  const [resubscribe, setResubscribe] = useState(false);
+  const [consentSource, setConsentSource] = useState("");
+  const [dateOrder, setDateOrder] = useState<DateOrder>("MDY");
+  const [progress, setProgress] = useState(0);
   const [verify, setVerify] = useState(true);
-  const [result, setResult] = useState<ImportResponse | null>(null);
+  const [result, setResult] = useState<ImportResult | null>(null);
 
   const emailColumn = Object.entries(mapping).find(([, target]) => target === "email")?.[0] ?? null;
+
+  const columnFor = (target: string) => Object.entries(mapping).find(([, value]) => value === target)?.[0] ?? null;
+  const dateColumn = columnFor("consentAt");
+  const sourceColumn = columnFor("consentSource");
+  const dateSamples = dateColumn
+    ? (data?.rows ?? []).map((row) => row[dateColumn]).filter(Boolean)
+    : [];
+  const dateSample = dateSamples[0];
+  const unreadableDates = dateSamples.filter((value) => !parseConsentDate(value, dateOrder)).length;
 
   async function upload(file: File) {
     setBusy(true);
     setError(null);
 
-    const form = new FormData();
-    form.append("file", file);
-
     try {
-      const response = await fetch("/api/import/preview", { method: "POST", body: form });
-      const payload = await response.json();
+      // El lector de Excel pesa: sólo se descarga al elegir un fichero.
+      const { MAX_FILE_BYTES, guessMapping, parseSpreadsheet } = await import("@/lib/spreadsheet");
+      if (file.size > MAX_FILE_BYTES) throw new Error("El fichero supera los 20 MB.");
 
-      if (!response.ok) {
-        setError(payload.error ?? "No se ha podido leer el fichero.");
-        return;
+      const sheet = parseSpreadsheet(await file.arrayBuffer(), file.name, file.type);
+      if (sheet.rows.length === 0) {
+        throw new Error("El fichero no contiene filas de datos. Comprueba que la primera fila sean cabeceras.");
       }
 
-      setData(payload);
-      setMapping(payload.mapping);
+      setData({ ...sheet, filename: file.name, preview: sheet.rows.slice(0, 8) });
+      setMapping(guessMapping(sheet.headers));
       setStep("map");
-    } catch {
-      setError("No se ha podido subir el fichero. Comprueba tu conexión e inténtalo otra vez.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se ha podido leer el fichero.");
     } finally {
       setBusy(false);
     }
@@ -80,6 +99,8 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
 
     setBusy(true);
     setError(null);
+    setProgress(0);
+    let total: ImportResult | null = null;
 
     try {
       let listIds = [...selectedLists];
@@ -99,32 +120,46 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
           return;
         }
         listIds = [...listIds, listPayload.list.id];
+        // Si algo falla después, reintentar no debe crear la lista otra vez.
+        setSelectedLists(listIds);
+        setNewListName("");
       }
 
-      const response = await fetch("/api/import/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          filename: data.filename,
-          rows: data.rows,
-          mapping,
-          listIds,
-          updateExisting,
-          resubscribe,
-          verify,
-        }),
-      });
-      const payload = await response.json();
+      const { IMPORT_CHUNK_ROWS } = await import("@/lib/spreadsheet");
 
-      if (!response.ok) {
-        setError(payload.error ?? "La importación ha fallado.");
-        return;
+      for (let start = 0; start < data.rows.length; start += IMPORT_CHUNK_ROWS) {
+        const response = await fetch("/api/import/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filename: data.filename,
+            rows: data.rows.slice(start, start + IMPORT_CHUNK_ROWS),
+            mapping,
+            listIds,
+            updateExisting,
+            verify,
+            consentSource: consentSource.trim() || undefined,
+            dateOrder,
+            jobId: total?.jobId,
+            rowOffset: start,
+          }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error ?? "La importación ha fallado.");
+
+        total = addResults(total, payload);
+        setProgress(Math.min(data.rows.length, start + IMPORT_CHUNK_ROWS));
       }
 
-      setResult(payload);
+      setResult(total);
       setStep("done");
-    } catch {
-      setError("La importación ha fallado. Revisa el fichero e inténtalo de nuevo.");
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : "La importación ha fallado.";
+      setError(
+        total
+          ? `${reason} Se habían guardado ${formatNumber(total.totalRows)} filas: puedes volver a importar el fichero entero, que los repetidos no se duplican.`
+          : reason,
+      );
     } finally {
       setBusy(false);
     }
@@ -219,6 +254,12 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
               <code className="rounded bg-surface-3 px-1 font-mono text-xs">correo</code> o{" "}
               <code className="rounded bg-surface-3 px-1 font-mono text-xs">e-mail</code>.
             </li>
+            <li>
+              • Para poder escribir a un contacto tiene que constar su permiso: añade las columnas{" "}
+              <code className="rounded bg-surface-3 px-1 font-mono text-xs">origen del permiso</code> y{" "}
+              <code className="rounded bg-surface-3 px-1 font-mono text-xs">fecha del permiso</code>. Sin ellas se
+              guarda, pero no recibe campañas.
+            </li>
             <li>• Del Excel se lee la primera hoja del libro.</li>
             <li>
               • Cualquier columna extra (equipo, categoría, tier…) se guarda como campo personalizado y podrás usarla
@@ -252,6 +293,13 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
             <Metric label="Con errores" value={result.invalid} tone="text-danger" />
           </div>
         </Card>
+
+        {result.withoutConsent > 0 ? (
+          <Alert tone="warning">
+            <strong>{formatNumber(result.withoutConsent)}</strong> contactos se han guardado sin permiso: les falta el
+            origen o la fecha, así que no recibirán ninguna campaña. Complétalos en el fichero y vuelve a importarlo.
+          </Alert>
+        ) : null}
 
         {result.verifiedInvalid > 0 || result.verifiedRisky > 0 ? (
           <Alert tone={result.verifiedInvalid > 0 ? "warning" : "info"}>
@@ -393,6 +441,56 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
       </Card>
 
       <Card>
+        <CardHeader
+          title="Permiso para escribirles"
+          description="Resend exige que cada persona haya aceptado recibir tus correos. Sin origen y fecha, el contacto se guarda pero no recibe nada."
+        />
+        <div className="grid gap-4 p-5 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="consentSource">
+              Origen {sourceColumn ? "para las filas que no lo traen" : "del permiso, para todo el fichero"}
+            </label>
+            <Input
+              id="consentSource"
+              value={consentSource}
+              maxLength={200}
+              onChange={(event) => setConsentSource(event.target.value)}
+              placeholder="Formulario web, Showcase de Dallas…"
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="dateOrder">
+              Cómo están escritas las fechas
+            </label>
+            <Select id="dateOrder" value={dateOrder} onChange={(event) => setDateOrder(event.target.value as DateOrder)}>
+              <option value="MDY">Mes/día/año (Estados Unidos)</option>
+              <option value="DMY">Día/mes/año (España)</option>
+            </Select>
+            {dateSample ? (
+              <p className="mt-1 text-xs text-ink-faint">
+                «{dateSample}» se leerá como {formatDate(parseConsentDate(dateSample, dateOrder))}.
+              </p>
+            ) : null}
+          </div>
+          {!dateColumn ? (
+            <div className="sm:col-span-2">
+              <Alert tone="warning">
+                Ninguna columna está asignada a <strong>Fecha del permiso</strong>: los contactos nuevos no recibirán
+                campañas.
+              </Alert>
+            </div>
+          ) : unreadableDates > 0 ? (
+            <div className="sm:col-span-2">
+              <Alert tone="warning">
+                {formatNumber(unreadableDates)} fechas no se entienden con ese orden. Usa AAAA-MM-DD, o revisa si el
+                orden es el contrario.
+              </Alert>
+            </div>
+          ) : null}
+        </div>
+      </Card>
+
+      <Card>
         <CardHeader title="Opciones" />
         <div className="space-y-4 p-5">
           <div>
@@ -434,12 +532,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
               checked={verify}
               onChange={(event) => setVerify(event.target.checked)}
             />
-            <Checkbox
-              label="Reactivar contactos dados de baja"
-              description="Actívalo sólo si tienes constancia de que han vuelto a dar su consentimiento."
-              checked={resubscribe}
-              onChange={(event) => setResubscribe(event.target.checked)}
-            />
+            <p className="text-xs text-ink-faint">Quien se dio de baja sigue de baja aunque venga en el fichero.</p>
           </div>
         </div>
       </Card>
@@ -459,7 +552,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
         <Button onClick={runImport} disabled={busy || !emailColumn}>
           {busy ? (
             <>
-              <Spinner /> Importando…
+              <Spinner /> Importando {formatNumber(progress)} de {formatNumber(data?.rows.length ?? 0)}…
             </>
           ) : (
             `Importar ${formatNumber(data?.rows.length ?? 0)} contactos`

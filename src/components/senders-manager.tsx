@@ -253,7 +253,7 @@ export function SendersManager({
                   id="new-fromname"
                   value={form.fromName}
                   onChange={(event) => setForm((current) => ({ ...current, fromName: event.target.value }))}
-                  placeholder="Eture Esports"
+                  placeholder="Eture Sports"
                 />
               </div>
               <div>

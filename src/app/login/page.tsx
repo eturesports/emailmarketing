@@ -66,7 +66,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </div>
 
         <p className="mt-6 text-center text-xs text-ink-faint">
-          Acceso restringido al equipo de Eture Esports.
+          Acceso restringido al equipo de Eture Sports.
         </p>
       </div>
     </main>

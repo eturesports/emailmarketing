@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     template: "%s · Eture Mailer",
   },
   description:
-    "Plataforma de email marketing de Eture Esports: campañas personalizadas enviadas desde Gmail (Google Workspace).",
+    "Plataforma de email marketing de Eture Sports: campañas personalizadas enviadas por Resend o Google Workspace.",
   robots: { index: false, follow: false },
 };
 

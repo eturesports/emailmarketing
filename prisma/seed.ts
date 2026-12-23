@@ -27,7 +27,7 @@ const TEMPLATES = [
     previewText: "Resultados, fichajes y próximos torneos",
     html: `<div style="${BASE_STYLE}">
   <div style="background:#070b12;padding:28px 24px;border-radius:12px 12px 0 0;">
-    <h1 style="color:#22d3ee;font-size:24px;margin:0;">Eture Esports</h1>
+    <h1 style="color:#22d3ee;font-size:24px;margin:0;">Eture Sports</h1>
     <p style="color:#93a4c0;font-size:13px;margin:6px 0 0;">Boletín mensual</p>
   </div>
   <div style="border:1px solid #e5e7eb;border-top:0;border-radius:0 0 12px 12px;padding:28px 24px;">
@@ -44,14 +44,14 @@ const TEMPLATES = [
       <a href="https://eturesports.com" style="display:inline-block;background:#0891b2;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">Ver el calendario</a>
     </p>
 
-    <p style="margin:0;color:#6b7280;font-size:13px;">Un saludo,<br />El equipo de Eture Esports</p>
+    <p style="margin:0;color:#6b7280;font-size:13px;">Un saludo,<br />El equipo de Eture Sports</p>
   </div>
 </div>`,
   },
   {
     name: "Nota de prensa",
     category: "Prensa",
-    subject: "Nota de prensa · Eture Esports",
+    subject: "Nota de prensa · Eture Sports",
     previewText: "Información para medios",
     html: `<div style="${BASE_STYLE}">
   <p style="text-transform:uppercase;letter-spacing:1px;font-size:11px;color:#6b7280;margin:0 0 8px;">Nota de prensa</p>
@@ -74,12 +74,12 @@ const TEMPLATES = [
   {
     name: "Propuesta a patrocinadores",
     category: "Comercial",
-    subject: "{{company | Vuestra marca}} y Eture Esports",
+    subject: "{{company | Vuestra marca}} y Eture Sports",
     previewText: "Propuesta de colaboración",
     html: `<div style="${BASE_STYLE}">
   <p style="margin:0 0 16px;">Hola {{firstName}},</p>
   <p style="margin:0 0 16px;color:#374151;">
-    Te escribo desde Eture Esports. Hemos preparado una propuesta de colaboración pensada para
+    Te escribo desde Eture Sports. Hemos preparado una propuesta de colaboración pensada para
     {{company | vuestra marca}}.
   </p>
 
@@ -96,7 +96,7 @@ const TEMPLATES = [
 
   <p style="margin:0 0 28px;color:#374151;">¿Te viene bien una llamada de 20 minutos esta semana?</p>
 
-  <p style="margin:0;color:#6b7280;font-size:13px;">Un saludo,<br />Departamento comercial · Eture Esports</p>
+  <p style="margin:0;color:#6b7280;font-size:13px;">Un saludo,<br />Departamento comercial · Eture Sports</p>
 </div>`,
   },
   {
@@ -107,7 +107,7 @@ const TEMPLATES = [
     html: `<div style="${BASE_STYLE}">
   <p style="margin:0 0 16px;">Hola {{firstName | equipo}},</p>
   <p style="margin:0 0 16px;color:#374151;">Escribe aquí el aviso.</p>
-  <p style="margin:0;color:#6b7280;font-size:13px;">Gracias,<br />Eture Esports</p>
+  <p style="margin:0;color:#6b7280;font-size:13px;">Gracias,<br />Eture Sports</p>
 </div>`,
   },
 ];

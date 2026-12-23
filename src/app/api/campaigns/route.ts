@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
-import { CAMPAIGN_STATUS } from "@/lib/constants";
+import { CAMPAIGN_STATUS, TRANSPORT } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +26,14 @@ export async function POST(request: NextRequest) {
 
     const { name, subject, templateId, listIds = [], senderId } = parsed.data;
 
-    // Remitente por defecto: el pedido, o el propio del usuario, o el primero
-    // activo que haya. Sin remitente no se puede crear una campaña.
+    // Remitente por defecto: el pedido, o uno de Resend (la vía de las campañas), o
+    // el propio del usuario, o el primero activo. Sin remitente no hay campaña.
     const sender =
       (senderId ? await prisma.sender.findFirst({ where: { id: senderId, isActive: true } }) : null) ??
+      (await prisma.sender.findFirst({
+        where: { transport: TRANSPORT.RESEND, isActive: true },
+        orderBy: { createdAt: "asc" },
+      })) ??
       (await prisma.sender.findFirst({ where: { userId: user.id, isActive: true }, orderBy: { createdAt: "asc" } })) ??
       (await prisma.sender.findFirst({ where: { isActive: true }, orderBy: { createdAt: "asc" } }));
 
@@ -66,7 +70,7 @@ export async function POST(request: NextRequest) {
 }
 
 const DEFAULT_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#111827;max-width:600px;margin:0 auto;">
-  <p>Hola {{firstName | equipo}},</p>
-  <p>Escribe aquí tu mensaje.</p>
-  <p>Un saludo,<br />El equipo de Eture Esports</p>
+  <p>Hi {{firstName | there}},</p>
+  <p>Write your message here.</p>
+  <p>Best regards,<br />The Eture Sports team</p>
 </div>`;

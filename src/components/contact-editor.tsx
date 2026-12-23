@@ -16,6 +16,9 @@ export type ContactDetail = {
   phone: string | null;
   country: string | null;
   notes: string | null;
+  consentSource: string | null;
+  /** AAAA-MM-DD */
+  consentAt: string | null;
   status: string;
   customFields: Record<string, string>;
   listIds: string[];
@@ -62,6 +65,8 @@ export function ContactEditor({
       phone: form.phone || null,
       country: form.country || null,
       notes: form.notes || null,
+      consentSource: form.consentSource || null,
+      consentAt: form.consentAt || null,
       status: form.status as "SUBSCRIBED" | "UNSUBSCRIBED" | "BOUNCED" | "COMPLAINED",
       customFields: Object.fromEntries(customFields.filter(([key]) => key.trim() !== "")),
       listIds: form.listIds,
@@ -255,6 +260,35 @@ export function ContactEditor({
             <p className="mt-2 text-xs text-ink-faint">
               Sólo los contactos suscritos reciben campañas. El resto se omite automáticamente.
             </p>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="Permiso" />
+          <div className="space-y-3 p-5">
+            <div>
+              <label className="label" htmlFor="consentSource">
+                Origen
+              </label>
+              <Input
+                id="consentSource"
+                value={form.consentSource ?? ""}
+                placeholder="Formulario web"
+                onChange={(event) => update("consentSource", event.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="consentAt">
+                Fecha
+              </label>
+              <Input
+                id="consentAt"
+                type="date"
+                value={form.consentAt ?? ""}
+                onChange={(event) => update("consentAt", event.target.value)}
+              />
+            </div>
+            <p className="text-xs text-ink-faint">Sin los dos datos no recibe campañas.</p>
           </div>
         </Card>
 

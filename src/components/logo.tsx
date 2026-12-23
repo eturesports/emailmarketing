@@ -33,7 +33,7 @@ export function Wordmark({ className }: { className?: string }) {
       <Logo />
       <div className="leading-tight">
         <p className="text-sm font-semibold tracking-tight text-ink">Eture Mailer</p>
-        <p className="text-[10px] uppercase tracking-[0.14em] text-ink-faint">Esports</p>
+        <p className="text-[10px] uppercase tracking-[0.14em] text-ink-faint">Sports</p>
       </div>
     </div>
   );

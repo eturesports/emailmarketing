@@ -19,6 +19,7 @@ export type EditableCampaign = {
   trackOpens: boolean;
   trackClicks: boolean;
   includeUnsubscribe: boolean;
+  businessHoursOnly: boolean;
   sendRatePerHour: number;
   status: string;
   scheduledAt: string | null;
@@ -34,6 +35,7 @@ export type SenderOption = {
   email: string;
   name: string | null;
   transportLabel: string;
+  isResend: boolean;
   used: number;
   limit: number;
   remaining: number;
@@ -70,7 +72,13 @@ export function CampaignEditor({
     null,
   );
   const [testEmail, setTestEmail] = useState(senderEmail);
-  const [scheduleAt, setScheduleAt] = useState(initial.scheduledAt ?? "");
+  const [scheduleAt, setScheduleAt] = useState("");
+
+  // La hora local sólo la conoce el navegador: calcularla en el servidor (que va
+  // en UTC) enseñaría otra.
+  useEffect(() => {
+    if (initial.scheduledAt) setScheduleAt(toLocalInputValue(new Date(initial.scheduledAt)));
+  }, [initial.scheduledAt]);
   const [showPreview, setShowPreview] = useState(false);
 
   const reach = useMemo(
@@ -90,6 +98,8 @@ export function CampaignEditor({
 
   const poolRemaining = activePool.reduce((total, sender) => total + sender.remaining, 0);
   const poolLimit = activePool.reduce((total, sender) => total + (sender.ready ? sender.limit : 0), 0);
+  const usesResend = activePool.some((sender) => sender.isResend);
+  const mixed = usesResend && activePool.some((sender) => !sender.isResend);
   const notReady = activePool.filter((sender) => !sender.ready);
 
   // Aviso del navegador si se intenta salir con cambios sin guardar.
@@ -161,6 +171,7 @@ export function CampaignEditor({
         trackOpens: campaign.trackOpens,
         trackClicks: campaign.trackClicks,
         includeUnsubscribe: campaign.includeUnsubscribe,
+        businessHoursOnly: campaign.businessHoursOnly,
         sendRatePerHour: campaign.sendRatePerHour,
         listIds: campaign.listIds,
         senderIds: campaign.senderIds,
@@ -223,7 +234,7 @@ export function CampaignEditor({
   }
 
   const canSend = campaign.subject.trim() && campaign.html.trim() && campaign.listIds.length > 0;
-  const isScheduled = campaign.status === "SCHEDULED";
+  const isScheduled = initial.status === "SCHEDULED";
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -388,7 +399,7 @@ export function CampaignEditor({
             <div className="border-t border-line px-5 py-3 text-sm">
               Alcance: <strong>{formatNumber(reach)}</strong>{" "}
               <span className="text-xs text-ink-faint">
-                (antes de descartar duplicados y contactos de baja)
+                (con permiso y sin dar de baja; quien esté en varias listas recibe uno solo)
               </span>
             </div>
           </Card>
@@ -408,7 +419,7 @@ export function CampaignEditor({
           <Card>
             <CardHeader
               title="Cuentas que envían esta campaña"
-              description="Google limita el envío por cuenta, no por dominio: repartir la campaña entre varias cuentas multiplica el techo diario."
+              description="Elige las de una sola vía: o las de Resend o las de Google. Con Google, repartir entre varias cuentas sube el techo diario."
             />
 
             <div className="space-y-1.5 p-5">
@@ -506,7 +517,7 @@ export function CampaignEditor({
                     id="fromName"
                     value={campaign.fromName ?? ""}
                     onChange={(event) => update("fromName", event.target.value)}
-                    placeholder="Eture Esports"
+                    placeholder="Eture Sports"
                   />
                   <p className="mt-1 text-xs text-ink-faint">Se enviará desde {senderEmail}.</p>
                 </div>
@@ -561,14 +572,25 @@ export function CampaignEditor({
                   onChange={(event) => update("trackClicks", event.target.checked)}
                 />
                 <Checkbox
-                  label="Incluir enlace de baja"
-                  description="Obligatorio en comunicaciones comerciales (RGPD / LSSI). Desactívalo sólo en avisos transaccionales."
-                  checked={campaign.includeUnsubscribe}
+                  label="Sólo en horario de Estados Unidos"
+                  description="De lunes a viernes, de 10:00 a 18:00 de Nueva York. Fuera de esas horas la campaña espera."
+                  checked={campaign.businessHoursOnly}
+                  onChange={(event) => update("businessHoursOnly", event.target.checked)}
+                />
+                <Checkbox
+                  label="Incluir pie con dirección y enlace de baja"
+                  description={
+                    usesResend
+                      ? "Obligatorio al enviar por Resend."
+                      : "Obligatorio en comunicaciones comerciales. Desactívalo sólo en avisos transaccionales."
+                  }
+                  disabled={usesResend}
+                  checked={usesResend || campaign.includeUnsubscribe}
                   onChange={(event) => update("includeUnsubscribe", event.target.checked)}
                 />
               </div>
 
-              {!campaign.includeUnsubscribe ? (
+              {!usesResend && !campaign.includeUnsubscribe ? (
                 <Alert tone="warning">
                   Sin enlace de baja, un envío comercial incumple la normativa y es mucho más probable que acabe
                   marcado como spam.
@@ -617,6 +639,12 @@ export function CampaignEditor({
               </div>
             </dl>
 
+            {mixed ? (
+              <Alert tone="warning">
+                Has mezclado remitentes de Google y de Resend. Deja sólo los de una vía en la pestaña «remitentes».
+              </Alert>
+            ) : null}
+
             {notReady.length > 0 ? (
               <Alert tone="warning">
                 {notReady.length} cuenta(s) del grupo no pueden enviar ahora mismo. Revísalas en la pestaña
@@ -662,6 +690,9 @@ export function CampaignEditor({
                 value={scheduleAt}
                 onChange={(event) => setScheduleAt(event.target.value)}
               />
+              {scheduleAt ? (
+                <p className="text-xs text-ink-faint">Hora de tu ordenador. En Nueva York: {newYorkTime(scheduleAt)}.</p>
+              ) : null}
               {isScheduled ? (
                 <Button
                   type="button"
@@ -691,7 +722,7 @@ export function CampaignEditor({
               className="w-full"
               disabled={!canSend || busy === "send"}
               onClick={() => {
-                if (confirm(`Se enviará a unos ${formatNumber(reach)} contactos. ¿Continuar?`)) act("send");
+                if (confirm(`Se enviará a unos ${formatNumber(reach)} contactos reales. ¿Continuar?`)) act("send");
               }}
             >
               {busy === "send" ? (
@@ -721,4 +752,20 @@ export function CampaignEditor({
       </div>
     </div>
   );
+}
+
+/** `<input type="datetime-local">` espera la hora local, sin zona horaria. */
+function toLocalInputValue(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function newYorkTime(localValue: string): string {
+  return new Intl.DateTimeFormat("es-ES", {
+    timeZone: "America/New_York",
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(localValue));
 }

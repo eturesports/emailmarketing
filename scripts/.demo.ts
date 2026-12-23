@@ -35,7 +35,7 @@ async function main() {
     rows,
     mapping: { email: "email", nombre: "firstName", apellidos: "lastName", empresa: "company", equipo: "custom:equipo" },
     listIds: [news.id, prensa.id],
-    updateExisting: true, resubscribe: false, userId: user.id, filename: "contactos-demo.csv",
+    updateExisting: true, dateOrder: "DMY", userId: user.id, filename: "contactos-demo.csv",
   });
 
   // Una campaña enviada con métricas, para ver el informe
