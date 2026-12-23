@@ -7,7 +7,9 @@
  */
 
 function required(name: string): string {
-  const value = process.env[name];
+  // Sin espacios ni saltos de línea: al pegar una clave en un panel se cuelan, y
+  // Google la rechaza como cliente desconocido.
+  const value = process.env[name]?.trim();
   if (!value) {
     throw new Error(
       `Falta la variable de entorno ${name}. Revisa tu fichero .env (tienes una plantilla en .env.example).`,
@@ -17,7 +19,7 @@ function required(name: string): string {
 }
 
 function optional(name: string, fallback = ""): string {
-  return process.env[name] ?? fallback;
+  return process.env[name]?.trim() || fallback;
 }
 
 function list(name: string): string[] {
