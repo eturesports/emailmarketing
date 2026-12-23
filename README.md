@@ -374,7 +374,9 @@ npm run worker -- --once  # una sola pasada (para cron del sistema)
 
 En producción hay dos opciones equivalentes:
 
-- **Vercel** — el fichero `vercel.json` ya programa `/api/cron` cada 5 minutos.
+- **Vercel** — `vercel.json` ya programa `/api/cron`: cada 5 minutos en horario de
+  envío de Estados Unidos (14:00 a 23:00 UTC, de lunes a viernes) y una vez por
+  hora el resto, para que la base gratuita de Neon pueda dormirse.
 - **Servidor propio** — un cron que llame al endpoint:
 
   ```cron
@@ -401,7 +403,7 @@ destinatario.
    sólo en producción y por `DATABASE_URL_UNPOOLED` si existe.
 2. Define el resto de variables de `.env.example`. `ALLOWED_DOMAINS` es
    imprescindible: vacía, en producción no entra nadie.
-3. `vercel.json` llama a `/api/cron` cada 5 minutos con `CRON_SECRET`.
+3. Define `CRON_SECRET`: es la clave con la que `vercel.json` llama a `/api/cron`.
 
 ---
 
