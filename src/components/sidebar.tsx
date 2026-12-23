@@ -86,7 +86,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
             style={{ width: `${percent}%` }}
           />
         </div>
-        <p className="mt-1.5 text-[11px] text-ink-faint">Quedan {remaining} envíos entre todos los remitentes</p>
+        <p className="mt-1.5 text-xs text-ink-faint">Quedan {remaining} envíos entre todos los remitentes</p>
       </div>
 
       <div className="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
@@ -94,13 +94,13 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
           // eslint-disable-next-line @next/next/no-img-element
           <img src={user.imageUrl} alt="" className="size-8 shrink-0 rounded-full" />
         ) : (
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-medium">
             {initials(user.name ?? user.email)}
           </span>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-ink">{user.name ?? user.email}</p>
-          <p className="truncate text-[11px] text-ink-faint">{user.roleLabel}</p>
+          <p className="truncate text-xs text-ink-faint">{user.roleLabel}</p>
         </div>
         {/* Formulario y no enlace: un GET a /logout lo dispararía el prefetch
             del navegador y cerraría la sesión sin que nadie pulse nada. */}
@@ -141,7 +141,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
           <button
             type="button"
             aria-label="Cerrar menú"
-            className="absolute inset-0 bg-black/60"
+            className="absolute inset-0 bg-ink/40"
             onClick={() => setOpen(false)}
           />
           <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-line bg-surface pt-4">

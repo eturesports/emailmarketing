@@ -64,7 +64,7 @@ export default async function SettingsPage() {
           description="Suma de lo que pueden enviar todos los remitentes activos."
         />
         <div className="p-5">
-          <p className="text-3xl font-semibold tabular-nums text-brand">{formatNumber(ceiling)}</p>
+          <p className="text-2xl font-medium tabular-nums text-brand">{formatNumber(ceiling)}</p>
           <p className="mt-1 text-sm text-ink-muted">
             correos cada 24 h, repartidos entre {senders.length} remitente(s).
           </p>

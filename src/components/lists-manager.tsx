@@ -7,7 +7,7 @@ import { Alert, Button, Card, Input, Textarea } from "./ui";
 import { IconList, IconPlus, IconTrash } from "./icons";
 import { formatNumber } from "@/lib/utils";
 
-const PRESET_COLORS = ["#22d3ee", "#34d399", "#fbbf24", "#f87171", "#818cf8", "#f472b6", "#a3e635", "#fb923c"];
+const PRESET_COLORS = ["#9f1b20", "#34d399", "#fbbf24", "#f87171", "#818cf8", "#f472b6", "#a3e635", "#fb923c"];
 
 export type ListSummary = {
   id: string;
@@ -99,7 +99,7 @@ export function ListsManager({ lists }: { lists: ListSummary[] }) {
                       className="size-6 rounded-full border-2 transition-transform hover:scale-110"
                       style={{
                         backgroundColor: preset,
-                        borderColor: color === preset ? "#eef4ff" : "transparent",
+                        borderColor: color === preset ? "#1d1d1f" : "transparent",
                       }}
                     />
                   ))}
@@ -134,7 +134,7 @@ export function ListsManager({ lists }: { lists: ListSummary[] }) {
         <Card>
           <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
             <IconList size={28} className="text-ink-faint" />
-            <h3 className="text-sm font-semibold">Todavía no hay listas</h3>
+            <h3 className="text-sm font-medium">Todavía no hay listas</h3>
             <p className="max-w-sm text-sm text-ink-muted">
               Las listas agrupan contactos para poder enviarles campañas: prensa, patrocinadores, jugadores…
             </p>
@@ -148,7 +148,7 @@ export function ListsManager({ lists }: { lists: ListSummary[] }) {
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: list.color }} />
                   <Link href={`/listas/${list.id}`} className="min-w-0">
-                    <h3 className="truncate text-sm font-semibold text-ink group-hover:text-brand">
+                    <h3 className="truncate text-sm font-medium text-ink group-hover:text-brand">
                       {list.name}
                     </h3>
                   </Link>
@@ -168,12 +168,12 @@ export function ListsManager({ lists }: { lists: ListSummary[] }) {
               ) : null}
 
               <div className="mt-4 flex items-baseline gap-1.5">
-                <span className="text-xl font-semibold tabular-nums">{formatNumber(list.contactCount)}</span>
+                <span className="text-xl font-medium tabular-nums">{formatNumber(list.contactCount)}</span>
                 <span className="text-xs text-ink-faint">contactos</span>
               </div>
 
               {list.campaignCount > 0 ? (
-                <p className="mt-1 text-[11px] text-ink-faint">
+                <p className="mt-1 text-xs text-ink-faint">
                   Usada en {list.campaignCount} campaña(s)
                 </p>
               ) : null}

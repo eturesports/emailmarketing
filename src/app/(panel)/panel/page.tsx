@@ -212,12 +212,12 @@ export default async function DashboardPage() {
 
         <div className="space-y-4">
           <Card className="p-5">
-            <h3 className="text-sm font-semibold">Capacidad de envío</h3>
+            <h3 className="text-sm font-medium">Capacidad de envío</h3>
             <p className="mt-1 text-xs text-ink-muted">
               Los proveedores limitan por cuenta, no por dominio: el techo es la suma de todos los remitentes.
             </p>
 
-            <p className="mt-4 text-2xl font-semibold tabular-nums text-brand">{formatNumber(poolCeiling)}</p>
+            <p className="mt-4 text-2xl font-medium tabular-nums text-brand">{formatNumber(poolCeiling)}</p>
             <p className="text-xs text-ink-faint">
               correos cada 24 h entre {senderPool.length} remitente(s)
             </p>
@@ -248,7 +248,7 @@ export default async function DashboardPage() {
           </Card>
 
           <Card className="p-5">
-            <h3 className="text-sm font-semibold">Atajos</h3>
+            <h3 className="text-sm font-medium">Atajos</h3>
             <div className="mt-3 flex flex-col gap-2">
               <Link href="/importar" className="text-sm text-ink-muted hover:text-brand">
                 → Importar contactos desde CSV o Excel

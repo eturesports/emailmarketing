@@ -90,7 +90,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="truncate text-sm font-semibold text-ink">{campaign.name}</h2>
+                        <h2 className="truncate text-sm font-medium text-ink">{campaign.name}</h2>
                         <StatusBadge
                           status={campaign.status}
                           kind="campaign"
@@ -130,18 +130,18 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                     {isSent || isSending ? (
                       <dl className="flex shrink-0 gap-5 text-right">
                         <div>
-                          <dt className="text-[10px] uppercase tracking-wide text-ink-faint">Enviados</dt>
-                          <dd className="text-sm font-semibold tabular-nums">{formatNumber(campaign.sentCount)}</dd>
+                          <dt className="text-xs text-ink-faint">Enviados</dt>
+                          <dd className="text-sm font-medium tabular-nums">{formatNumber(campaign.sentCount)}</dd>
                         </div>
                         <div>
-                          <dt className="text-[10px] uppercase tracking-wide text-ink-faint">Aperturas</dt>
-                          <dd className="text-sm font-semibold tabular-nums text-success">
+                          <dt className="text-xs text-ink-faint">Aperturas</dt>
+                          <dd className="text-sm font-medium tabular-nums text-success">
                             {campaign.sentCount ? formatPercent(rate(campaign.openCount, campaign.sentCount), 0) : "—"}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[10px] uppercase tracking-wide text-ink-faint">Clics</dt>
-                          <dd className="text-sm font-semibold tabular-nums text-brand">
+                          <dt className="text-xs text-ink-faint">Clics</dt>
+                          <dd className="text-sm font-medium tabular-nums text-brand">
                             {campaign.sentCount ? formatPercent(rate(campaign.clickCount, campaign.sentCount), 0) : "—"}
                           </dd>
                         </div>

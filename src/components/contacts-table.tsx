@@ -223,7 +223,7 @@ export function ContactsTable({
 
           <a
             href={`/api/contacts/export${queryString ? `?${queryString}` : ""}`}
-            className="inline-flex h-9.5 items-center rounded-lg border border-line bg-surface-3 px-3 text-xs font-medium text-ink hover:bg-[#22304a]"
+            className="inline-flex h-9.5 items-center rounded-lg border border-line bg-surface-3 px-3 text-xs font-medium text-ink hover:bg-line"
           >
             Exportar CSV
           </a>
@@ -231,7 +231,7 @@ export function ContactsTable({
       </Card>
 
       {selected.size > 0 ? (
-        <Card className="flex flex-wrap items-center gap-2 border-brand-soft bg-[#0b1f27] p-3">
+        <Card className="flex flex-wrap items-center gap-2 border-brand-soft bg-brand-tint p-3">
           <span className="mr-1 text-sm font-medium">{selected.size} seleccionados</span>
 
           <Select
@@ -275,11 +275,11 @@ export function ContactsTable({
       ) : null}
 
       {error ? (
-        <div className="rounded-lg border border-[#5b2030] bg-[#2e1119] px-4 py-3 text-sm text-[#fca5a5]">{error}</div>
+        <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger">{error}</div>
       ) : null}
 
       {notice ? (
-        <div className="rounded-lg border border-[#1c5a3d] bg-[#0c2a21] px-4 py-3 text-sm text-[#8ee7c2]">{notice}</div>
+        <div className="rounded-lg border border-success-line bg-success-soft px-4 py-3 text-sm text-success">{notice}</div>
       ) : null}
 
       <Card className={cn(pending && "opacity-60 transition-opacity")}>
@@ -355,7 +355,7 @@ export function ContactsTable({
                             contact.lists.slice(0, 3).map((list) => (
                               <span
                                 key={list.id}
-                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-muted"
+                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-ink-muted"
                               >
                                 <span className="size-1.5 rounded-full" style={{ backgroundColor: list.color }} />
                                 {list.name}
@@ -363,7 +363,7 @@ export function ContactsTable({
                             ))
                           )}
                           {contact.lists.length > 3 ? (
-                            <span className="text-[11px] text-ink-faint">+{contact.lists.length - 3}</span>
+                            <span className="text-xs text-ink-faint">+{contact.lists.length - 3}</span>
                           ) : null}
                         </div>
                       </Td>
@@ -495,10 +495,10 @@ export function NewContactForm({ lists }: { lists: ListOption[] }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/40 p-4 sm:items-center">
       <Card className="w-full max-w-md animate-in">
         <div className="border-b border-line px-5 py-4">
-          <h2 className="text-sm font-semibold">Nuevo contacto</h2>
+          <h2 className="text-sm font-medium">Nuevo contacto</h2>
         </div>
 
         <form onSubmit={submit} className="space-y-3 p-5">

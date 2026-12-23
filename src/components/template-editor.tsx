@@ -92,7 +92,7 @@ export function TemplateEditor({ template: initial }: { template: EditableTempla
                 key={field.key}
                 type="button"
                 onClick={() => insertTag(field.key)}
-                className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-[11px] text-brand hover:bg-surface-3"
+                className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-xs text-brand hover:bg-surface-3"
               >
                 {field.label}
               </button>

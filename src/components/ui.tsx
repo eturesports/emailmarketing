@@ -11,11 +11,11 @@ const BUTTON_BASE =
   "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-brand text-[#04202a] hover:bg-brand-strong",
-  secondary: "bg-surface-3 text-ink hover:bg-[#22304a] border border-line",
+  primary: "bg-brand text-white hover:bg-brand-strong",
+  secondary: "bg-surface-3 text-ink hover:bg-line border border-line",
   ghost: "text-ink-muted hover:text-ink hover:bg-surface-2",
-  danger: "bg-[#3a1620] text-danger hover:bg-[#4a1a28] border border-[#5b2030]",
-  success: "bg-[#0f3529] text-success hover:bg-[#14432f] border border-[#1c5a3d]",
+  danger: "bg-danger-soft text-danger hover:bg-danger-line border border-danger-line",
+  success: "bg-success-soft text-success hover:bg-success-line border border-success-line",
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
@@ -62,7 +62,7 @@ export function CardHeader({
   return (
     <div className={cn("flex items-start justify-between gap-4 border-b border-line px-5 py-4", className)}>
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-ink">{title}</h2>
+        <h2 className="text-sm font-medium text-ink">{title}</h2>
         {description ? <p className="mt-0.5 text-xs text-ink-muted">{description}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -82,7 +82,7 @@ export function PageHeader({
   return (
     <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+        <h1 className="text-2xl">{title}</h1>
         {description ? <p className="mt-1 text-sm text-ink-muted">{description}</p> : null}
       </div>
       {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
@@ -96,11 +96,11 @@ type BadgeTone = "neutral" | "brand" | "success" | "warning" | "danger" | "info"
 
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: "bg-surface-3 text-ink-muted border-line",
-  brand: "bg-[#0b2f38] text-brand border-[#12414e]",
-  success: "bg-[#0f3529] text-success border-[#1c5a3d]",
-  warning: "bg-[#3a2e10] text-warning border-[#57451a]",
-  danger: "bg-[#3a1620] text-danger border-[#5b2030]",
-  info: "bg-[#1e2246] text-info border-[#2d3468]",
+  brand: "bg-brand-tint text-brand border-brand-soft",
+  success: "bg-success-soft text-success border-success-line",
+  warning: "bg-warning-soft text-warning border-warning-line",
+  danger: "bg-danger-soft text-danger border-danger-line",
+  info: "bg-info-soft text-info border-info-line",
 };
 
 export function Badge({
@@ -115,7 +115,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-5",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5",
         BADGE_TONES[tone],
         className,
       )}
@@ -256,7 +256,7 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
       {icon ? <div className="text-ink-faint">{icon}</div> : null}
-      <h3 className="text-sm font-semibold text-ink">{title}</h3>
+      <h3 className="text-sm font-medium text-ink">{title}</h3>
       {description ? <p className="max-w-sm text-sm text-ink-muted">{description}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
@@ -273,15 +273,15 @@ export function Alert({
   children: React.ReactNode;
 }) {
   const tones = {
-    info: "border-[#2d3468] bg-[#171b3a] text-[#c7cbff]",
-    warning: "border-[#57451a] bg-[#2e250d] text-[#f5d78a]",
-    danger: "border-[#5b2030] bg-[#2e1119] text-[#fca5a5]",
-    success: "border-[#1c5a3d] bg-[#0c2a21] text-[#8ee7c2]",
+    info: "border-info-line bg-info-soft text-info",
+    warning: "border-warning-line bg-warning-soft text-warning",
+    danger: "border-danger-line bg-danger-soft text-danger",
+    success: "border-success-line bg-success-soft text-success",
   } as const;
 
   return (
     <div className={cn("rounded-lg border px-4 py-3 text-sm", tones[tone])}>
-      {title ? <p className="mb-1 font-semibold">{title}</p> : null}
+      {title ? <p className="mb-1 font-medium">{title}</p> : null}
       <div className="[&_a]:underline">{children}</div>
     </div>
   );
@@ -322,10 +322,10 @@ export function StatCard({
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">{label}</p>
+        <p className="text-xs font-medium text-ink-muted">{label}</p>
         {icon ? <span className="text-ink-faint">{icon}</span> : null}
       </div>
-      <p className={cn("mt-2 text-2xl font-semibold tabular-nums tracking-tight", accents[tone])}>{value}</p>
+      <p className={cn("mt-2 text-2xl font-medium tabular-nums tracking-tight", accents[tone])}>{value}</p>
       {sub ? <p className="mt-1 text-xs text-ink-faint">{sub}</p> : null}
     </Card>
   );
@@ -378,7 +378,7 @@ export function Th({ children, className, ...props }: React.ThHTMLAttributes<HTM
   return (
     <th
       className={cn(
-        "border-b border-line px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-muted",
+        "border-b border-line px-4 py-2.5 text-left text-xs font-mediumr text-ink-muted",
         className,
       )}
       {...props}

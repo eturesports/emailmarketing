@@ -74,21 +74,21 @@ export default async function ListDetailPage({
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Card className="p-4">
-          <p className="text-xs uppercase tracking-wide text-ink-muted">Contactos</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums">{formatNumber(total)}</p>
+          <p className="text-xs text-ink-muted">Contactos</p>
+          <p className="mt-1.5 text-xl font-medium tabular-nums">{formatNumber(total)}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs uppercase tracking-wide text-ink-muted">Pueden recibir</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums text-success">
+          <p className="text-xs text-ink-muted">Pueden recibir</p>
+          <p className="mt-1.5 text-xl font-medium tabular-nums text-success">
             {formatNumber(subscribed)}
           </p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs uppercase tracking-wide text-ink-muted">Campañas</p>
-          <p className="mt-1.5 text-xl font-semibold tabular-nums">{campaigns.length}</p>
+          <p className="text-xs text-ink-muted">Campañas</p>
+          <p className="mt-1.5 text-xl font-medium tabular-nums">{campaigns.length}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs uppercase tracking-wide text-ink-muted">Color</p>
+          <p className="text-xs text-ink-muted">Color</p>
           <div className="mt-2 flex items-center gap-2">
             <span className="size-4 rounded-full" style={{ backgroundColor: list.color }} />
             <code className="font-mono text-xs text-ink-muted">{list.color}</code>

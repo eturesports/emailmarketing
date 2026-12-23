@@ -61,15 +61,15 @@ export default async function UnsubscribePage({
         <div className="card p-8 text-center">
           {!contact ? (
             <>
-              <h1 className="text-lg font-semibold">{t.invalidTitle}</h1>
+              <h1 className="text-lg">{t.invalidTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">{t.invalidText}</p>
             </>
           ) : isUnsubscribed ? (
             <>
-              <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-[#0f3529]">
+              <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-success-soft">
                 <IconCheck size={24} className="text-success" />
               </div>
-              <h1 className="text-lg font-semibold">{t.doneTitle}</h1>
+              <h1 className="text-lg">{t.doneTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">
                 <strong className="text-ink">{contact.email}</strong> {t.doneText(company)}
               </p>
@@ -84,7 +84,7 @@ export default async function UnsubscribePage({
             </>
           ) : (
             <>
-              <h1 className="text-lg font-semibold">{t.askTitle}</h1>
+              <h1 className="text-lg">{t.askTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">
                 {t.askText(company)} <strong className="text-ink">{contact.email}</strong>.
               </p>
@@ -92,7 +92,7 @@ export default async function UnsubscribePage({
               <form action={unsubscribe} className="mt-6">
                 <button
                   type="submit"
-                  className="h-11 w-full rounded-lg bg-brand text-sm font-medium text-[#04202a] transition-colors hover:bg-brand-strong"
+                  className="h-11 w-full rounded-lg bg-brand text-sm font-medium text-white transition-colors hover:bg-brand-strong"
                 >
                   {t.confirm}
                 </button>

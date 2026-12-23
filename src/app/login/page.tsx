@@ -37,7 +37,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <div className="relative w-full max-w-md">
         <div className="mb-8 flex flex-col items-center text-center">
           <Logo size={44} />
-          <h1 className="mt-4 text-2xl font-semibold tracking-tight">Eture Mailer</h1>
+          <h1 className="mt-4 text-2xl">Eture Mailer</h1>
           <p className="mt-2 text-sm text-ink-muted">
             Campañas de email marketing personalizadas, enviadas desde el Gmail de Eture.
           </p>
@@ -52,7 +52,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
           <a
             href="/api/auth/login"
-            className="flex h-11 w-full items-center justify-center gap-3 rounded-lg bg-white px-4 text-sm font-medium text-[#1f2937] transition-colors hover:bg-[#f3f4f6]"
+            className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-line bg-canvas px-4 text-sm font-medium text-ink transition-colors hover:bg-surface-3"
           >
             <IconGoogle size={18} />
             Continuar con Google Workspace

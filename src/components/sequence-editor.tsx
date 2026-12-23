@@ -155,7 +155,7 @@ export function SequenceEditor({
           <>
             {/* Referencia del mensaje inicial, para situar la espera de cada paso */}
             <div className="flex items-center gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-medium">
                 1
               </span>
               <div className="min-w-0">
@@ -178,7 +178,7 @@ export function SequenceEditor({
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-medium text-brand">
                       {step.position + 1}
                     </span>
 
@@ -205,7 +205,7 @@ export function SequenceEditor({
                           patch(step.id, { isActive: event.target.checked });
                           save({ ...step, isActive: event.target.checked });
                         }}
-                        className="size-3.5 rounded border-line bg-surface-2 accent-[#22d3ee]"
+                        className="size-3.5 rounded border-line bg-surface-2 accent-brand"
                       />
                       Activo
                     </label>

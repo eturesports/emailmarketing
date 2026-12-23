@@ -272,7 +272,7 @@ export function CampaignReport({
                       {RECIPIENT_STATUS_LABELS[recipient.status as RecipientStatus] ?? recipient.status}
                     </Badge>
                     {recipient.error ? (
-                      <span className="mt-1 block max-w-[280px] truncate text-[11px] text-danger">
+                      <span className="mt-1 block max-w-[280px] truncate text-xs text-danger">
                         {recipient.error}
                       </span>
                     ) : null}

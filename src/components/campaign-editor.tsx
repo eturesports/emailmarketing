@@ -310,7 +310,7 @@ export function CampaignEditor({
                       key={field.key}
                       type="button"
                       onClick={() => insertTag(field.key)}
-                      className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-[11px] text-brand transition-colors hover:bg-surface-3"
+                      className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-xs text-brand transition-colors hover:bg-surface-3"
                     >
                       {field.label}
                     </button>
@@ -320,7 +320,7 @@ export function CampaignEditor({
                       key={key}
                       type="button"
                       onClick={() => insertTag(key)}
-                      className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-[11px] text-info transition-colors hover:bg-surface-3"
+                      className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-xs text-info transition-colors hover:bg-surface-3"
                     >
                       {key}
                     </button>
@@ -377,7 +377,7 @@ export function CampaignEditor({
                     <label
                       key={list.id}
                       className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-3 transition-colors ${
-                        checked ? "border-brand-soft bg-[#0b1f27]" : "border-line"
+                        checked ? "border-brand-soft bg-brand-tint" : "border-line"
                       }`}
                     >
                       <input
@@ -436,14 +436,14 @@ export function CampaignEditor({
                     <label
                       key={sender.id}
                       className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-                        checked ? "border-brand-soft bg-[#0b1f27]" : "border-line"
+                        checked ? "border-brand-soft bg-brand-tint" : "border-line"
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleSender(sender.id)}
-                        className="mt-0.5 size-4 shrink-0 rounded border-line bg-surface-2 accent-[#22d3ee]"
+                        className="mt-0.5 size-4 shrink-0 rounded border-line bg-surface-2 accent-brand"
                       />
 
                       <span className="min-w-0 flex-1">
@@ -464,12 +464,12 @@ export function CampaignEditor({
                             style={{ width: `${percent}%` }}
                           />
                         </span>
-                        <span className="mt-1 block text-[11px] text-ink-faint">
+                        <span className="mt-1 block text-xs text-ink-faint">
                           {formatNumber(sender.used)} de {formatNumber(sender.limit)} usados en las últimas 24 h
                         </span>
 
                         {!sender.ready && sender.reason ? (
-                          <span className="mt-1.5 block text-[11px] text-warning">{sender.reason}</span>
+                          <span className="mt-1.5 block text-xs text-warning">{sender.reason}</span>
                         ) : null}
                       </span>
                     </label>
@@ -481,7 +481,7 @@ export function CampaignEditor({
             <div className="border-t border-line px-5 py-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-sm text-ink-muted">Capacidad de la campaña ahora mismo</span>
-                <span className="text-lg font-semibold tabular-nums text-brand">
+                <span className="text-lg font-medium tabular-nums text-brand">
                   {formatNumber(poolRemaining)} correos
                 </span>
               </div>

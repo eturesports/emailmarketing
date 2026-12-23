@@ -112,7 +112,7 @@ export function NewCampaignForm({
               aria-pressed={templateId === ""}
               className={`rounded-lg border p-4 text-left transition-colors ${
                 templateId === ""
-                  ? "border-brand bg-[#0b1f27]"
+                  ? "border-brand bg-brand-tint"
                   : "border-line hover:border-brand-soft"
               }`}
             >
@@ -128,7 +128,7 @@ export function NewCampaignForm({
                 aria-pressed={templateId === template.id}
                 className={`rounded-lg border p-4 text-left transition-colors ${
                   templateId === template.id
-                    ? "border-brand bg-[#0b1f27]"
+                    ? "border-brand bg-brand-tint"
                     : "border-line hover:border-brand-soft"
                 }`}
               >
@@ -157,7 +157,7 @@ export function NewCampaignForm({
                   <label
                     key={list.id}
                     className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
-                      checked ? "border-brand-soft bg-[#0b1f27]" : "border-line"
+                      checked ? "border-brand-soft bg-brand-tint" : "border-line"
                     }`}
                   >
                     <input

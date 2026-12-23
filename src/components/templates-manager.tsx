@@ -106,7 +106,7 @@ export function TemplatesManager({ templates }: { templates: TemplateSummary[] }
               <div className="flex flex-1 flex-col p-4">
                 <div className="flex items-start justify-between gap-2">
                   <Link href={`/plantillas/${template.id}`} className="min-w-0">
-                    <h3 className="truncate text-sm font-semibold group-hover:text-brand">{template.name}</h3>
+                    <h3 className="truncate text-sm font-medium group-hover:text-brand">{template.name}</h3>
                   </Link>
                   <button
                     type="button"
@@ -122,7 +122,7 @@ export function TemplatesManager({ templates }: { templates: TemplateSummary[] }
                   {template.subject || truncate(htmlToPlainText(template.html), 90) || "Sin contenido"}
                 </p>
 
-                <div className="mt-3 flex items-center justify-between text-[11px] text-ink-faint">
+                <div className="mt-3 flex items-center justify-between text-xs text-ink-faint">
                   <span>{template.category}</span>
                   <span>{formatRelative(template.updatedAt)}</span>
                 </div>
@@ -139,7 +139,7 @@ const STARTER_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;font-si
   <h1 style="font-size:22px;margin:0 0 16px;">Hola {{firstName | equipo}}</h1>
   <p>Escribe aquí el contenido de tu correo.</p>
   <p style="margin:24px 0;">
-    <a href="https://eturesports.com" style="display:inline-block;background:#0891b2;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold;">Ver más</a>
+    <a href="https://eturesports.com" style="display:inline-block;background:#9f1b20;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold;">Ver más</a>
   </p>
   <p style="color:#6b7280;font-size:13px;">Un saludo,<br />El equipo de Eture Sports</p>
 </div>`;

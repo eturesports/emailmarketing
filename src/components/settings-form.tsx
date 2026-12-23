@@ -257,9 +257,9 @@ export function SettingsForm({
             <p className="text-xs text-ink-muted">
               Los filtros antispam comparan el dominio de los enlaces con el del remitente. Ahora mismo tus enlaces
               salen de{" "}
-              <code className="rounded bg-surface-3 px-1 font-mono text-[11px] text-brand">{tracking.baseUrl}</code>,
+              <code className="rounded bg-surface-3 px-1 font-mono text-xs text-brand">{tracking.baseUrl}</code>,
               que no concuerda con <strong className="text-ink">eturesports.com</strong>. Con un subdominio propio
-              (<code className="rounded bg-surface-3 px-1 font-mono text-[11px]">link.eturesports.com</code>) quedan
+              (<code className="rounded bg-surface-3 px-1 font-mono text-xs">link.eturesports.com</code>) quedan
               alineados.
             </p>
 
@@ -456,7 +456,7 @@ export function SettingsForm({
               />
               <p className="mt-1 text-xs text-ink-faint">
                 Crea el webhook en Resend apuntando a{" "}
-                <code className="rounded bg-surface-3 px-1 font-mono text-[11px] text-brand">
+                <code className="rounded bg-surface-3 px-1 font-mono text-xs text-brand">
                   {appUrl}/api/webhooks/resend
                 </code>{" "}
                 con los eventos <strong>bounced</strong>, <strong>complained</strong>, <strong>suppressed</strong> y{" "}

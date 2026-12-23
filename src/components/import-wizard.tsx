@@ -194,7 +194,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
           }}
           className={
             dragging
-              ? "border-brand bg-[#0b1f27] transition-colors"
+              ? "border-brand bg-brand-tint transition-colors"
               : "border-dashed transition-colors hover:border-brand-soft"
           }
         >
@@ -210,7 +210,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
                   <IconUpload size={24} className="text-brand" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold">Arrastra aquí tu fichero</h3>
+                  <h3 className="text-sm font-medium">Arrastra aquí tu fichero</h3>
                   <p className="mt-1 text-sm text-ink-muted">
                     Formatos admitidos: CSV, TSV, XLSX y XLS. Hasta 20 MB.
                   </p>
@@ -229,7 +229,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
                 />
                 <label
                   htmlFor="import-file"
-                  className="inline-flex h-9.5 cursor-pointer items-center rounded-lg bg-brand px-4 text-sm font-medium text-[#04202a] hover:bg-brand-strong"
+                  className="inline-flex h-9.5 cursor-pointer items-center rounded-lg bg-brand px-4 text-sm font-medium text-white hover:bg-brand-strong"
                 >
                   Seleccionar fichero
                 </label>
@@ -245,7 +245,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
         {error ? <Alert tone="danger">{error}</Alert> : null}
 
         <Card className="p-5">
-          <h3 className="text-sm font-semibold">Cómo preparar el fichero</h3>
+          <h3 className="text-sm font-medium">Cómo preparar el fichero</h3>
           <ul className="mt-3 space-y-2 text-sm text-ink-muted">
             <li>• La primera fila debe contener los nombres de las columnas.</li>
             <li>
@@ -277,10 +277,10 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
       <div className="space-y-4">
         <Card>
           <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-            <div className="flex size-14 items-center justify-center rounded-full bg-[#0f3529]">
+            <div className="flex size-14 items-center justify-center rounded-full bg-success-soft">
               <IconCheck size={26} className="text-success" />
             </div>
-            <h3 className="text-lg font-semibold">Importación completada</h3>
+            <h3 className="text-lg font-medium">Importación completada</h3>
             <p className="text-sm text-ink-muted">
               Se han procesado {formatNumber(result.totalRows)} filas de «{data?.filename}».
             </p>
@@ -341,7 +341,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
         <div className="flex flex-wrap gap-2">
           <Link
             href="/contactos"
-            className="inline-flex h-9.5 items-center rounded-lg bg-brand px-4 text-sm font-medium text-[#04202a] hover:bg-brand-strong"
+            className="inline-flex h-9.5 items-center rounded-lg bg-brand px-4 text-sm font-medium text-white hover:bg-brand-strong"
           >
             Ver contactos
           </Link>
@@ -566,7 +566,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
 function Metric({ label, value, tone }: { label: string; value: number; tone: string }) {
   return (
     <div className="bg-surface px-4 py-4 text-center">
-      <p className={`text-xl font-semibold tabular-nums ${tone}`}>{formatNumber(value)}</p>
+      <p className={`text-xl font-medium tabular-nums ${tone}`}>{formatNumber(value)}</p>
       <p className="mt-0.5 text-xs text-ink-muted">{label}</p>
     </div>
   );

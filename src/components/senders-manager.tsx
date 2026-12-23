@@ -154,18 +154,18 @@ export function SendersManager({
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
-          <p className="text-xs uppercase tracking-wide text-ink-muted">Disponible ahora</p>
-          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-brand">{formatNumber(totalRemaining)}</p>
+          <p className="text-xs text-ink-muted">Disponible ahora</p>
+          <p className="mt-1.5 text-2xl font-medium tabular-nums text-brand">{formatNumber(totalRemaining)}</p>
           <p className="text-xs text-ink-faint">correos en las próximas 24 h</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs uppercase tracking-wide text-ink-muted">Techo conjunto</p>
-          <p className="mt-1.5 text-2xl font-semibold tabular-nums">{formatNumber(totalLimit)}</p>
+          <p className="text-xs text-ink-muted">Techo conjunto</p>
+          <p className="mt-1.5 text-2xl font-medium tabular-nums">{formatNumber(totalLimit)}</p>
           <p className="text-xs text-ink-faint">cada 24 h</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs uppercase tracking-wide text-ink-muted">Remitentes activos</p>
-          <p className="mt-1.5 text-2xl font-semibold tabular-nums">
+          <p className="text-xs text-ink-muted">Remitentes activos</p>
+          <p className="mt-1.5 text-2xl font-medium tabular-nums">
             {senders.filter((sender) => sender.isActive).length}
           </p>
           <p className="text-xs text-ink-faint">de {senders.length} en total</p>
@@ -201,16 +201,16 @@ export function SendersManager({
                       onClick={() => setForm((current) => ({ ...current, transport: value }))}
                       aria-pressed={active}
                       className={`rounded-lg border p-3 text-left transition-colors disabled:opacity-50 ${
-                        active ? "border-brand bg-[#0b1f27]" : "border-line hover:border-brand-soft"
+                        active ? "border-brand bg-brand-tint" : "border-line hover:border-brand-soft"
                       }`}
                     >
                       <span className="flex items-baseline justify-between gap-2">
                         <span className="text-sm font-medium">{info.label}</span>
-                        <span className="shrink-0 text-xs font-semibold tabular-nums text-brand">
+                        <span className="shrink-0 text-xs font-medium tabular-nums text-brand">
                           {formatNumber(info.messagesPer24h)}
                         </span>
                       </span>
-                      <span className="mt-1 block text-[11px] text-ink-faint">
+                      <span className="mt-1 block text-xs text-ink-faint">
                         {blocked ? "Configura la clave de Resend en Ajustes." : info.hint}
                       </span>
                     </button>
@@ -358,7 +358,7 @@ export function SendersManager({
                 <div className="flex flex-wrap items-start justify-between gap-4 p-5">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="truncate text-sm font-semibold">{sender.label}</h3>
+                      <h3 className="truncate text-sm font-medium">{sender.label}</h3>
                       <Badge tone={sender.transport === TRANSPORT.RESEND ? "info" : "neutral"}>
                         {sender.transportLabel}
                       </Badge>
@@ -391,7 +391,7 @@ export function SendersManager({
                         <strong className="text-ink-muted">{formatNumber(sender.remaining)} disponibles</strong>
                       </p>
                       {sharesQuota ? (
-                        <p className="mt-1 text-[11px] text-ink-faint">
+                        <p className="mt-1 text-xs text-ink-faint">
                           Comparte límite con otro remitente de la misma cuenta, así que el hueco se reparte entre
                           ambos.
                         </p>
