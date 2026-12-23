@@ -105,12 +105,14 @@ export function CampaignReport({
         <StatCard
           label="Enviados"
           value={formatNumber(campaign.sentCount)}
+          number={{ value: campaign.sentCount }}
           sub={`de ${formatNumber(campaign.totalRecipients)} destinatarios`}
           icon={<IconSend size={16} />}
         />
         <StatCard
           label="Aperturas"
           value={campaign.sentCount ? formatPercent(rate(campaign.openCount, campaign.sentCount)) : "—"}
+          number={campaign.sentCount ? { value: rate(campaign.openCount, campaign.sentCount), kind: "percent" } : undefined}
           sub={`${formatNumber(campaign.openCount)} contactos únicos`}
           tone="success"
           icon={<IconEye size={16} />}
@@ -118,6 +120,7 @@ export function CampaignReport({
         <StatCard
           label="Clics"
           value={campaign.sentCount ? formatPercent(rate(campaign.clickCount, campaign.sentCount)) : "—"}
+          number={campaign.sentCount ? { value: rate(campaign.clickCount, campaign.sentCount), kind: "percent" } : undefined}
           sub={`${formatNumber(campaign.clickCount)} contactos únicos`}
           tone="brand"
           icon={<IconCursor size={16} />}
@@ -125,6 +128,7 @@ export function CampaignReport({
         <StatCard
           label="Bajas"
           value={campaign.sentCount ? formatPercent(rate(campaign.unsubCount, campaign.sentCount)) : "—"}
+          number={campaign.sentCount ? { value: rate(campaign.unsubCount, campaign.sentCount), kind: "percent" } : undefined}
           sub={`${formatNumber(campaign.unsubCount)} bajas · ${formatNumber(campaign.bounceCount)} rebotes · ${formatNumber(campaign.failedCount)} fallos`}
           tone={campaign.failedCount > 0 ? "warning" : "neutral"}
         />

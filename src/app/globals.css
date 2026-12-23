@@ -56,6 +56,11 @@
   --text-xs--line-height: 1.5;
 
   --radius-card: 18px;
+
+  /* El movimiento de la web: amortiguado, sin rebote. */
+  --ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-soft: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
 }
 
 @layer base {
@@ -187,14 +192,14 @@
   }
 
   .animate-in {
-    animation: fade-in 220ms ease both;
+    animation: fade-in 320ms var(--ease-out-soft) both;
   }
 }
 
 @keyframes fade-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -208,6 +213,115 @@
   }
   100% {
     box-shadow: 0 0 0 10px rgb(159 27 32 / 0);
+  }
+}
+
+/* Sólo opacidad: un transform aquí encerraría dentro de la página a las
+   ventanas modales, que se colocan respecto a la pantalla entera. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes skeleton {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@layer components {
+  .page-in {
+    animation: page-in 280ms var(--ease-out-soft) backwards;
+  }
+
+  .skeleton {
+    border-radius: 10px;
+    background: var(--color-surface-3);
+    animation: skeleton 1.4s ease-in-out infinite;
+  }
+
+  /* Enlaces, filas y campos cambian de color con el mismo gesto en toda la app. */
+  a,
+  button,
+  .field,
+  tr {
+    transition-timing-function: var(--ease-standard);
+  }
+  .card {
+    transition: border-color 250ms var(--ease-standard);
+  }
+
+  /* Color Fill Button (Details Vault, button-04), con los colores de Eture: la
+     base es el rojo de marca y el relleno que sube, el rojo vivo del hover. */
+  .btn-fill {
+    position: relative;
+    z-index: 0;
+    overflow: hidden;
+  }
+  .btn-fill::before,
+  .btn-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    transition: all 0.5s var(--ease-out-quart);
+  }
+  .btn-fill::before {
+    background-color: var(--color-brand);
+    transform-origin: 50% 90%;
+    z-index: 1;
+  }
+  .btn-fill::after {
+    background-color: var(--color-brand-strong);
+    transform: translateY(100%);
+    z-index: 2;
+  }
+  .btn-fill .span-wrapper {
+    overflow: hidden;
+    white-space: nowrap;
+    position: relative;
+    z-index: 4;
+  }
+  .btn-fill .span-text {
+    display: inline-block;
+    position: relative;
+    text-shadow: 0 -2em 0 currentColor;
+    transition: transform 0.3s var(--ease-out-quart);
+  }
+  .btn-fill .btn-fill-icon {
+    position: relative;
+    z-index: 4;
+    display: inline-flex;
+  }
+  @media (hover: hover) {
+    .btn-fill:hover .span-text {
+      transform: translateY(2em);
+    }
+    .btn-fill:hover::before {
+      scale: 0.9;
+    }
+    .btn-fill:hover::after {
+      transform: translateY(0%);
+    }
+  }
+
+  .nf-number {
+    font-variant-numeric: tabular-nums;
+    --number-flow-mask-height: 0.12em;
+    --number-flow-mask-width: 0.18em;
+  }
+}
+
+/* Quien pide menos movimiento no ve animaciones ni transiciones. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

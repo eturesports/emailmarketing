@@ -80,12 +80,14 @@ export default async function DashboardPage() {
         <StatCard
           label="Contactos activos"
           value={formatNumber(subscribedContacts)}
+          number={{ value: subscribedContacts }}
           sub={`${formatNumber(totalContacts)} en total · ${formatNumber(unsubscribedContacts)} de baja`}
           icon={<IconUsers size={16} />}
         />
         <StatCard
           label="Correos enviados"
           value={formatNumber(totalSent)}
+          number={{ value: totalSent }}
           sub={`${formatNumber(totalLists)} listas de contactos`}
           icon={<IconMail size={16} />}
           tone="brand"
@@ -93,6 +95,7 @@ export default async function DashboardPage() {
         <StatCard
           label="Tasa de apertura"
           value={totalSent ? formatPercent(rate(totalOpens, totalSent)) : "—"}
+          number={totalSent ? { value: rate(totalOpens, totalSent), kind: "percent" } : undefined}
           sub={`${formatNumber(totalOpens)} aperturas únicas`}
           icon={<IconEye size={16} />}
           tone="success"
@@ -100,6 +103,7 @@ export default async function DashboardPage() {
         <StatCard
           label="Tasa de clic"
           value={totalSent ? formatPercent(rate(totalClicks, totalSent)) : "—"}
+          number={totalSent ? { value: rate(totalClicks, totalSent), kind: "percent" } : undefined}
           sub={`${formatNumber(totalClicks)} clics únicos`}
           icon={<IconCursor size={16} />}
           tone="warning"

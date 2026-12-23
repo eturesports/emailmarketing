@@ -5,10 +5,10 @@ import { Sidebar } from "@/components/sidebar";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
   // La barra lateral muestra la capacidad conjunta de los remitentes activos:
   // con varios remitentes, la cuota de una cuenta suelta ya no dice gran cosa.
-  const senders = await prisma.sender.findMany({ where: { isActive: true } });
+  // Las dos consultas van a la vez: cada ida a la base de datos se nota.
+  const [user, senders] = await Promise.all([requireUser(), prisma.sender.findMany({ where: { isActive: true } })]);
   const capacity = await getCapacity(senders);
 
   const { used, limit } = aggregateCapacity(capacity);

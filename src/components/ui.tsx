@@ -1,6 +1,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { AnimatedNumber } from "./animated-number";
 
 // --- Botón -------------------------------------------------------------------
 
@@ -8,10 +9,10 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "success";
 type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap";
+  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,scale] duration-200 ease-(--ease-standard) active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-brand text-white hover:bg-brand-strong",
+  primary: "btn-fill text-white",
   secondary: "bg-surface-3 text-ink hover:bg-line border border-line",
   ghost: "text-ink-muted hover:text-ink hover:bg-surface-2",
   danger: "bg-danger-soft text-danger hover:bg-danger-line border border-danger-line",
@@ -29,8 +30,33 @@ export type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: ButtonSize;
 };
 
-export function Button({ className, variant = "primary", size = "md", ...props }: ButtonProps) {
-  return <button className={cn(BUTTON_BASE, BUTTON_VARIANTS[variant], BUTTON_SIZES[size], className)} {...props} />;
+/**
+ * El botón principal lleva el «Color Fill Button» de Details: al pasar el
+ * ratón, el color sube desde abajo y el texto se desliza. El texto va en su
+ * propia envoltura; los iconos se quedan quietos encima del relleno.
+ */
+function fillLabel(children: React.ReactNode): React.ReactNode {
+  return React.Children.map(children, (child) =>
+    typeof child === "string" || typeof child === "number" ? (
+      <span className="span-wrapper">
+        <span className="span-text">{child}</span>
+      </span>
+    ) : React.isValidElement<{ children?: React.ReactNode }>(child) && child.type === React.Fragment ? (
+      fillLabel(child.props.children)
+    ) : child ? (
+      <span className="btn-fill-icon">{child}</span>
+    ) : (
+      child
+    ),
+  );
+}
+
+export function Button({ className, variant = "primary", size = "md", children, ...props }: ButtonProps) {
+  return (
+    <button className={cn(BUTTON_BASE, BUTTON_VARIANTS[variant], BUTTON_SIZES[size], className)} {...props}>
+      {variant === "primary" ? fillLabel(children) : children}
+    </button>
+  );
 }
 
 export type LinkButtonProps = React.ComponentProps<typeof Link> & {
@@ -38,8 +64,12 @@ export type LinkButtonProps = React.ComponentProps<typeof Link> & {
   size?: ButtonSize;
 };
 
-export function LinkButton({ className, variant = "primary", size = "md", ...props }: LinkButtonProps) {
-  return <Link className={cn(BUTTON_BASE, BUTTON_VARIANTS[variant], BUTTON_SIZES[size], className)} {...props} />;
+export function LinkButton({ className, variant = "primary", size = "md", children, ...props }: LinkButtonProps) {
+  return (
+    <Link className={cn(BUTTON_BASE, BUTTON_VARIANTS[variant], BUTTON_SIZES[size], className)} {...props}>
+      {variant === "primary" ? fillLabel(children as React.ReactNode) : children}
+    </Link>
+  );
 }
 
 // --- Contenedores ------------------------------------------------------------
@@ -301,12 +331,15 @@ export function Spinner({ className }: { className?: string }) {
 export function StatCard({
   label,
   value,
+  number,
   sub,
   tone = "neutral",
   icon,
 }: {
   label: string;
   value: string;
+  /** Con la cifra en número, rueda hasta su valor en vez de aparecer de golpe. */
+  number?: { value: number; kind?: "number" | "percent" };
   sub?: string;
   tone?: "neutral" | "brand" | "success" | "warning" | "danger";
   icon?: React.ReactNode;
@@ -325,7 +358,9 @@ export function StatCard({
         <p className="text-xs font-medium text-ink-muted">{label}</p>
         {icon ? <span className="text-ink-faint">{icon}</span> : null}
       </div>
-      <p className={cn("mt-2 text-2xl font-medium tabular-nums tracking-tight", accents[tone])}>{value}</p>
+      <p className={cn("mt-2 text-2xl font-medium tabular-nums tracking-tight", accents[tone])}>
+        {number ? <AnimatedNumber value={number.value} kind={number.kind} /> : value}
+      </p>
       {sub ? <p className="mt-1 text-xs text-ink-faint">{sub}</p> : null}
     </Card>
   );
