@@ -38,11 +38,14 @@ export function CampaignReport({
   recipients,
   topLinks,
   pendingCount,
+  hasFollowUps,
 }: {
   campaign: ReportCampaign;
   recipients: RecipientRow[];
   topLinks: Array<{ url: string; clicks: number }>;
   pendingCount: number;
+  /** Tiene seguimientos activos, que siguen saliendo tras el envío inicial. */
+  hasFollowUps: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -50,6 +53,8 @@ export function CampaignReport({
   const [filter, setFilter] = useState<string>("");
 
   const isSending = campaign.status === CAMPAIGN_STATUS.SENDING;
+  const isPaused = campaign.status === CAMPAIGN_STATUS.PAUSED;
+  const isFollowingUp = campaign.status === CAMPAIGN_STATUS.SENT && (pendingCount > 0 || hasFollowUps);
 
   // Mientras se está enviando, refrescar cada 15 s mantiene el progreso al día
   // sin necesidad de recargar a mano.
@@ -125,13 +130,13 @@ export function CampaignReport({
         />
       </div>
 
-      {isSending || pendingCount > 0 ? (
+      {isSending || isPaused || isFollowingUp ? (
         <Card className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex items-baseline justify-between text-sm">
                 <span className="font-medium">
-                  {isSending ? "Enviando…" : "Envío pausado"}{" "}
+                  {isSending ? "Enviando…" : isPaused ? "Envío pausado" : "Seguimientos en marcha"}{" "}
                   <span className="text-xs font-normal text-ink-faint">
                     quedan {formatNumber(pendingCount)} en cola
                   </span>
@@ -144,17 +149,17 @@ export function CampaignReport({
                 value={campaign.sentCount}
                 max={campaign.totalRecipients}
                 label="Progreso del envío"
-                tone={isSending ? "brand" : "warning"}
+                tone={isPaused ? "warning" : "brand"}
               />
             </div>
 
             <div className="flex gap-2">
-              {isSending ? (
+              {isSending || isFollowingUp ? (
                 <Button variant="secondary" disabled={busy === "pause"} onClick={() => act("pause")}>
                   <IconPause size={15} />
                   Pausar
                 </Button>
-              ) : campaign.status === CAMPAIGN_STATUS.PAUSED ? (
+              ) : isPaused ? (
                 <Button disabled={busy === "resume"} onClick={() => act("resume")}>
                   <IconPlay size={15} />
                   Reanudar

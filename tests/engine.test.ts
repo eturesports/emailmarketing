@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { createCampaign, fakeResend, json, prisma, reset } from "./helpers";
 
+import { deleteContacts } from "../src/lib/suppression";
 import { buildQueue, processCampaign, runQueue } from "../src/lib/sender";
 import { handleResendEvent } from "../src/lib/resend-events";
 import { getResendCeiling, recordSend } from "../src/lib/quota";
@@ -253,4 +254,148 @@ test("seguimiento sólo a quien no hizo clic, y se retoma si se cortó", async (
   await runQueue();
   assert.deepEqual(resend.delivered().sort(), [contacts[2].email, contacts[3].email].sort());
   assert.match(resend.calls[0].emails[0].subject, /^Hi N/);
+});
+
+// --- Casos encontrados en la revisión ---
+
+const loseThen = (status: number) => {
+  let first = true;
+  const resend = fakeResend((call) => {
+    if (first) {
+      first = false;
+      resend.acceptSilently(call);
+      throw new TypeError("fetch failed");
+    }
+    return status ? json(status, { message: "no" }) : "accept";
+  });
+  return resend;
+};
+
+for (const status of [429, 403]) {
+  test(`respuesta perdida y luego un ${status}: no se manda por segunda vez`, async () => {
+    const { campaign } = await createCampaign(10);
+    const lost = loseThen(status);
+    await buildQueue(campaign.id);
+    await processCampaign(campaign.id);
+    await runQueue();
+    assert.deepEqual(await statuses(campaign.id), { SENDING: 10 });
+    assert.equal(lost.calls[0].key, lost.calls[1].key);
+    await prisma.campaign.update({ where: { id: campaign.id }, data: { status: "SENDING" } });
+    const next = fakeResend();
+    await runQueue();
+    assert.equal(next.calls.length, 1);
+    assert.equal(next.calls[0].key, lost.calls[0].key);
+    assert.deepEqual(await statuses(campaign.id), { SENT: 10 });
+  });
+}
+
+test("baja con el lote sin confirmar: no se le vuelve a escribir", async () => {
+  const { campaign, contacts } = await createCampaign(5);
+  await buildQueue(campaign.id);
+  fakeResend(() => json(500, { message: "boom" }));
+  await processCampaign(campaign.id);
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { status: "UNSUBSCRIBED" } });
+  const resend = fakeResend();
+  await runQueue();
+  assert.equal(resend.calls.length, 0);
+  assert.deepEqual(await statuses(campaign.id), { UNCERTAIN: 5 });
+});
+
+test("cancelar mientras se prepara la cola: no se envía", async () => {
+  const { campaign } = await createCampaign(5, { status: "SCHEDULED", scheduledAt: new Date(Date.now() - 1000) });
+  const resend = fakeResend();
+  // El disparador cancela justo cuando se guarda el recuento de la cola.
+  await prisma.$executeRawUnsafe(`CREATE FUNCTION cancel_test() RETURNS trigger AS $$ BEGIN
+    NEW.status := 'DRAFT'; RETURN NEW; END $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER cancel_test BEFORE UPDATE OF "totalRecipients" ON "Campaign"
+    FOR EACH ROW EXECUTE FUNCTION cancel_test()`);
+  try {
+    assert.deepEqual((await runQueue()).activated, []);
+  } finally {
+    await prisma.$executeRawUnsafe(`DROP TRIGGER cancel_test ON "Campaign"`);
+    await prisma.$executeRawUnsafe(`DROP FUNCTION cancel_test()`);
+  }
+  assert.equal(resend.calls.length, 0);
+  assert.equal((await campaignOf(campaign.id)).status, "DRAFT");
+});
+
+test("lo que está sin confirmar también gasta cupo; lo rechazado se devuelve", async () => {
+  await setRampEnabled(true);
+  const a = await createCampaign(100);
+  const b = await createCampaign(200);
+  fakeResend(() => json(500, { message: "boom" }));
+  await buildQueue(a.campaign.id);
+  await processCampaign(a.campaign.id);
+  const resend = fakeResend();
+  await buildQueue(b.campaign.id);
+  await processCampaign(b.campaign.id);
+  await runQueue();
+  assert.equal(resend.delivered().length, 150);
+
+  await reset();
+  const c = await createCampaign(8);
+  const bad = c.contacts[3].email;
+  fakeResend((call) => (call.emails.some((email) => email.to[0] === bad) ? json(422, { message: "x" }) : "accept"));
+  await buildQueue(c.campaign.id);
+  await processCampaign(c.campaign.id);
+  assert.equal((await getSafetyStatus()).sent, 7);
+});
+
+test("borrar a los que rebotaron no apaga el freno ni los olvida", async () => {
+  const { campaign, contacts } = await createCampaign(20);
+  fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  for (const contact of contacts.slice(0, 5)) {
+    const { id } = await prisma.recipient.findFirstOrThrow({ where: { contactId: contact.id } });
+    await handleResendEvent({ type: "email.bounced", data: { to: [contact.email], tags: { recipient: id }, bounce: { type: "Permanent" } } } as never);
+  }
+  assert.equal((await getSafetyStatus()).tripped, true);
+  await deleteContacts(contacts.slice(0, 5).map(({ id }) => id));
+  await prisma.campaign.delete({ where: { id: campaign.id } });
+  assert.equal((await getSafetyStatus()).tripped, true);
+  assert.equal(await prisma.suppression.count({ where: { status: "BOUNCED" } }), 5);
+});
+
+test("remitente desactivado: se pausa y dice por qué", async () => {
+  const { campaign, sender } = await createCampaign(3);
+  await buildQueue(campaign.id);
+  await prisma.sender.update({ where: { id: sender.id }, data: { isActive: false } });
+  fakeResend();
+  await processCampaign(campaign.id);
+  const done = await campaignOf(campaign.id);
+  assert.equal(done.status, "PAUSED");
+  assert.match(done.lastError ?? "", /desactivado/);
+});
+
+test("cambiar de vía con un lote abierto no lo deja colgado", async () => {
+  const { campaign, sender } = await createCampaign(3);
+  await buildQueue(campaign.id);
+  fakeResend(() => json(500, { message: "boom" }));
+  await processCampaign(campaign.id);
+  await prisma.sender.update({ where: { id: sender.id }, data: { transport: "SMTP_RELAY" } });
+  const resend = fakeResend();
+  await runQueue();
+  assert.equal(resend.delivered().length, 3);
+  assert.deepEqual(await statuses(campaign.id), { SENT: 3 });
+});
+
+test("dirección marcada como mala o seguimiento apagado tras encolar: no sale", async () => {
+  const { campaign, contacts } = await createCampaign(3);
+  await buildQueue(campaign.id);
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { verification: "INVALID" } });
+  fakeResend();
+  await processCampaign(campaign.id);
+  assert.deepEqual(await statuses(campaign.id), { SENT: 2, SKIPPED: 1 });
+
+  const step = await prisma.sequenceStep.create({
+    data: { campaignId: campaign.id, position: 1, delayHours: 1, html: "<p>F</p>", subject: "", isActive: false },
+  });
+  const root = await prisma.recipient.findFirstOrThrow({ where: { status: "SENT" } });
+  await prisma.recipient.create({
+    data: { campaignId: campaign.id, contactId: root.contactId, stepId: step.id, stepKey: step.id, rootId: root.id },
+  });
+  const resend = fakeResend();
+  await runQueue();
+  assert.equal(resend.calls.length, 0);
 });

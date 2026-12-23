@@ -5,6 +5,7 @@ import { createCampaign, prisma, reset } from "./helpers";
 import { guessMapping, parseSpreadsheet } from "../src/lib/spreadsheet";
 
 import { runImport, buildSampleCsv } from "../src/lib/import";
+import { deleteContacts } from "../src/lib/suppression";
 import { resubscribeByToken, unsubscribeByToken } from "../src/lib/unsubscribe";
 
 beforeEach(reset);
@@ -76,4 +77,30 @@ test("volver a suscribirse deshace una baja, no una queja", async () => {
   const contact = await prisma.contact.create({ data: { email: "q@x.test", status: "COMPLAINED" } });
   await unsubscribeByToken(contact.unsubscribeToken);
   assert.equal((await resubscribeByToken(contact.unsubscribeToken)).ok, false);
+});
+
+test("borrar y reimportar no resucita a quien se dio de baja", async () => {
+  const { user } = await createCampaign(0);
+  const gone = await prisma.contact.create({ data: { email: "ido@x.test", status: "COMPLAINED" } });
+  const back = await prisma.contact.create({ data: { email: "vuelve@x.test" } });
+  await deleteContacts([gone.id, back.id]);
+  await prisma.contact.create({ data: { email: "activo@x.test" } });
+
+  await runImport({
+    rows: [
+      { e: "ido@x.test", s: "SUBSCRIBED" },
+      { e: "vuelve@x.test", s: "SUBSCRIBED" },
+      { e: "otro@x.test", s: "Unsubscribed" },
+      { e: "activo@x.test", s: "BOUNCED" },
+    ],
+    mapping: { e: "email", s: "custom:estado" },
+    listIds: [],
+    updateExisting: true,
+    verify: false,
+    userId: user.id,
+    filename: "a.csv",
+    dateOrder: "DMY",
+  });
+  const rows = await prisma.contact.findMany({ orderBy: { email: "asc" }, select: { email: true, status: true } });
+  assert.deepEqual(rows.map((row) => row.status), ["BOUNCED", "COMPLAINED", "UNSUBSCRIBED", "SUBSCRIBED"]);
 });

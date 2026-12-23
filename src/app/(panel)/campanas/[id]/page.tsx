@@ -218,6 +218,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
           .filter((entry) => entry.url)
           .map((entry) => ({ url: entry.url!, clicks: entry._count.url }))}
         pendingCount={pendingCount}
+        hasFollowUps={campaign.steps.some((step) => step.isActive)}
       />
     </>
   );

@@ -6,6 +6,7 @@ import { handleApi } from "@/lib/api";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
 import { CAMPAIGN_STATUS, RECIPIENT_STATUS, TRANSPORT } from "@/lib/constants";
 import {
+  MISSING_ADDRESS_MESSAGE,
   MIXED_SENDERS_MESSAGE,
   buildQueue,
   getCampaignSenders,
@@ -15,7 +16,7 @@ import {
   type BuildQueueResult,
 } from "@/lib/sender";
 import { getSafetyStatus } from "@/lib/safety";
-import { getMailIdentity, hasResendApiKey, resetSafety } from "@/lib/settings";
+import { getMailIdentity, getResendConfig, resetSafety } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
       case "send": {
         assertReadyToSend(campaign);
-        await assertResendReady(id);
+        await assertDeliverable(id);
         const queue = await queueOrFail(id);
 
         const capacity = await getPoolCapacity(id);
@@ -108,7 +109,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           throw new ApiError(400, "La fecha programada tiene que estar en el futuro.");
         }
 
-        await assertResendReady(id);
+        await assertDeliverable(id);
         const queue = await queueOrFail(id);
 
         await prisma.campaign.update({
@@ -119,21 +120,36 @@ export async function POST(request: NextRequest, { params }: Params) {
       }
 
       case "cancelSchedule": {
-        if (campaign.status !== CAMPAIGN_STATUS.SCHEDULED) {
-          throw new ApiError(409, "Esta campaña no está programada.");
-        }
-        await prisma.campaign.update({
-          where: { id },
+        // Condicionado: el worker puede estar activándola en este mismo momento.
+        const { count } = await prisma.campaign.updateMany({
+          where: { id, status: CAMPAIGN_STATUS.SCHEDULED },
           data: { status: CAMPAIGN_STATUS.DRAFT, scheduledAt: null },
         });
+        if (count === 0) {
+          throw new ApiError(409, "Esta campaña ya no está programada. Si ha empezado a enviarse, páusala.");
+        }
         return { ok: true };
       }
 
       case "pause": {
-        if (campaign.status !== CAMPAIGN_STATUS.SENDING) {
-          throw new ApiError(409, "Sólo se puede pausar una campaña que se esté enviando.");
-        }
-        await prisma.campaign.update({ where: { id }, data: { status: CAMPAIGN_STATUS.PAUSED } });
+        // Una campaña enviada puede tener seguimientos por salir durante días.
+        const { count } = await prisma.campaign.updateMany({
+          where: {
+            id,
+            OR: [
+              { status: CAMPAIGN_STATUS.SENDING },
+              {
+                status: CAMPAIGN_STATUS.SENT,
+                OR: [
+                  { steps: { some: { isActive: true } } },
+                  { recipients: { some: { status: { in: [RECIPIENT_STATUS.PENDING, RECIPIENT_STATUS.SENDING] } } } },
+                ],
+              },
+            ],
+          },
+          data: { status: CAMPAIGN_STATUS.PAUSED },
+        });
+        if (count === 0) throw new ApiError(409, "Esta campaña no tiene nada pendiente de enviar.");
         return { ok: true };
       }
 
@@ -142,8 +158,8 @@ export async function POST(request: NextRequest, { params }: Params) {
           throw new ApiError(409, "Esta campaña no está pausada.");
         }
 
+        await assertDeliverable(id);
         if (await usesResend(id)) {
-          await assertResendReady(id);
           const safety = await getSafetyStatus();
           if (safety.tripped) {
             if (!isAdmin(user)) {
@@ -163,6 +179,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       }
 
       case "retryFailed": {
+        await assertDeliverable(id);
         const { count } = await prisma.recipient.updateMany({
           where: { campaignId: id, status: RECIPIENT_STATUS.FAILED },
           data: { status: RECIPIENT_STATUS.PENDING, attempts: 0, error: null },
@@ -194,15 +211,22 @@ async function usesResend(campaignId: string): Promise<boolean> {
 }
 
 /** Lo que haría pausarse la campaña nada más empezar, dicho antes de lanzarla. */
-async function assertResendReady(campaignId: string): Promise<void> {
+async function assertDeliverable(campaignId: string): Promise<void> {
+  if (!(await getMailIdentity()).address) throw new ApiError(400, MISSING_ADDRESS_MESSAGE);
+
   const senders = await getCampaignSenders(campaignId);
   const resend = senders.filter((sender) => sender.transport === TRANSPORT.RESEND).length;
   if (resend === 0) return;
 
   if (resend < senders.length) throw new ApiError(400, MIXED_SENDERS_MESSAGE);
-  if (!(await hasResendApiKey())) throw new ApiError(400, "Falta la clave de Resend. Añádela en Ajustes.");
-  if (!(await getMailIdentity()).address) {
-    throw new ApiError(400, "Falta la dirección postal del pie, obligatoria en Estados Unidos. Añádela en Ajustes.");
+
+  const { configured, hasWebhookSecret } = await getResendConfig();
+  if (!configured) throw new ApiError(400, "Falta la clave de Resend. Añádela en Ajustes.");
+  if (!hasWebhookSecret) {
+    throw new ApiError(
+      400,
+      "Falta el secreto del webhook de Resend. Sin él no llegan los rebotes ni las quejas, y el freno no funcionaría. Añádelo en Ajustes.",
+    );
   }
 }
 

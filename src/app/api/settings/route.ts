@@ -58,6 +58,10 @@ export async function POST(request: NextRequest) {
       throw new ApiError(403, "Sólo el propietario puede modificar su propia cuenta.");
     }
 
+    if (role === ROLE.OWNER && user.role !== ROLE.OWNER) {
+      throw new ApiError(403, "Sólo el propietario puede nombrar a otro propietario.");
+    }
+
     const updated = await prisma.user.update({
       where: { id: userId },
       data: { ...(role ? { role } : {}), ...(isActive !== undefined ? { isActive } : {}) },

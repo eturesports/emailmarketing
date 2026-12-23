@@ -46,6 +46,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     }
 
     const updated = await prisma.sequenceStep.update({ where: { id: stepId }, data: parsed.data });
+    if (parsed.data.isActive === false) await dropQueued(stepId);
     return { step: updated };
   });
 }
@@ -63,6 +64,7 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
       // Se desactiva en lugar de borrarse para no perder las estadísticas de
       // los correos que ya salieron.
       await prisma.sequenceStep.update({ where: { id: stepId }, data: { isActive: false } });
+      await dropQueued(stepId);
       return {
         ok: true,
         deactivated: true,
@@ -85,4 +87,9 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
 
     return { ok: true, deactivated: false };
   });
+}
+
+/** Quita de la cola lo que aún no ha salido. Si se reactiva, se vuelve a encolar. */
+async function dropQueued(stepId: string): Promise<void> {
+  await prisma.recipient.deleteMany({ where: { stepId, status: RECIPIENT_STATUS.PENDING } });
 }

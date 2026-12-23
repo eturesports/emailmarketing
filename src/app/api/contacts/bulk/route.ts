@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { CONTACT_STATUS } from "@/lib/constants";
+import { deleteContacts } from "@/lib/suppression";
 
 export const dynamic = "force-dynamic";
 
@@ -27,13 +28,12 @@ export async function POST(request: NextRequest) {
 
     switch (action) {
       case "delete": {
-        const { count } = await prisma.contact.deleteMany({ where: { id: { in: ids } } });
-        return { affected: count };
+        return { affected: await deleteContacts(ids) };
       }
 
       case "unsubscribe": {
         const { count } = await prisma.contact.updateMany({
-          where: { id: { in: ids } },
+          where: { id: { in: ids }, status: CONTACT_STATUS.SUBSCRIBED },
           data: { status: CONTACT_STATUS.UNSUBSCRIBED, unsubscribedAt: new Date() },
         });
         return { affected: count };
@@ -41,7 +41,8 @@ export async function POST(request: NextRequest) {
 
       case "resubscribe": {
         const { count } = await prisma.contact.updateMany({
-          where: { id: { in: ids } },
+          // Sólo bajas voluntarias: nunca un rebote ni una queja por spam.
+          where: { id: { in: ids }, status: CONTACT_STATUS.UNSUBSCRIBED },
           data: { status: CONTACT_STATUS.SUBSCRIBED, unsubscribedAt: null },
         });
         return { affected: count };

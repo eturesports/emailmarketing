@@ -98,7 +98,10 @@ export function effectiveLimit(sender: Pick<Sender, "transport" | "dailyQuota">,
   return Math.min(ceiling, sender.dailyQuota);
 }
 
-const RESEND_KEY = "resend";
+export const RESEND_KEY = "resend";
+/** Rebotes y quejas, en los mismos cubos horarios que los envíos. */
+export const RESEND_BOUNCED_KEY = "resend-bounced";
+export const RESEND_COMPLAINED_KEY = "resend-complained";
 
 /**
  * Tope de Resend para la ventana de 24 h: el menor entre el diario, lo que queda
@@ -140,13 +143,29 @@ export async function getRemainingQuota(sender: Sender): Promise<number> {
   return Math.max(0, limit - used);
 }
 
-/** Anota un envío en el cubo horario correspondiente. */
+/**
+ * Totales de Resend posteriores a `since`. Salen de estos cubos y no de los
+ * destinatarios, que se borran con el contacto o con la campaña: borrar a los
+ * que rebotaron no debe apagar el freno.
+ */
+export async function getResendTotals(since: Date): Promise<{ sent: number; bounced: number; complained: number }> {
+  const rows = await prisma.sendLog.groupBy({
+    by: ["quotaKey"],
+    where: { quotaKey: { in: [RESEND_KEY, RESEND_BOUNCED_KEY, RESEND_COMPLAINED_KEY] }, hour: { gt: hourBucket(since) } },
+    _sum: { count: true },
+  });
+  const total = (key: string) => rows.find((row) => row.quotaKey === key)?._sum.count ?? 0;
+  return { sent: total(RESEND_KEY), bounced: total(RESEND_BOUNCED_KEY), complained: total(RESEND_COMPLAINED_KEY) };
+}
+
+/** Anota envíos en el cubo horario correspondiente. Un número negativo los devuelve. */
 export async function recordSend(
   quotaKey: string,
   count = 1,
   client: Pick<typeof prisma, "sendLog"> = prisma,
+  at = new Date(),
 ): Promise<void> {
-  const hour = hourBucket();
+  const hour = hourBucket(at);
   await client.sendLog.upsert({
     where: { quotaKey_hour: { quotaKey, hour } },
     create: { quotaKey, hour, count },
@@ -160,8 +179,8 @@ export async function pruneOldBuckets(): Promise<number> {
   const { count } = await prisma.sendLog.deleteMany({
     where: {
       OR: [
-        { hour: { lt: daysAgo(7) }, quotaKey: { not: RESEND_KEY } },
-        // El arranque gradual se calcula con el histórico de Resend.
+        { hour: { lt: daysAgo(7) }, NOT: { quotaKey: { startsWith: RESEND_KEY } } },
+        // El arranque gradual y el freno se calculan con el histórico de Resend.
         { hour: { lt: daysAgo(120) } },
       ],
     },

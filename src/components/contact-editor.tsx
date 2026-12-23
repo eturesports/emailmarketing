@@ -35,6 +35,7 @@ export function ContactEditor({
 
   const [form, setForm] = useState(contact);
   const [customFields, setCustomFields] = useState(() => Object.entries(contact.customFields));
+  const [savedStatus, setSavedStatus] = useState(contact.status);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
@@ -67,7 +68,9 @@ export function ContactEditor({
       notes: form.notes || null,
       consentSource: form.consentSource || null,
       consentAt: form.consentAt || null,
-      status: form.status as "SUBSCRIBED" | "UNSUBSCRIBED" | "BOUNCED" | "COMPLAINED",
+      // Sólo si se ha tocado: si no, guardar un teléfono desharía una baja que
+      // llegó con la ficha abierta.
+      ...(form.status !== savedStatus ? { status: form.status, previousStatus: savedStatus } : {}),
       customFields: Object.fromEntries(customFields.filter(([key]) => key.trim() !== "")),
       listIds: form.listIds,
     };
@@ -86,6 +89,7 @@ export function ContactEditor({
       return;
     }
 
+    setSavedStatus(form.status);
     setMessage({ tone: "success", text: "Cambios guardados." });
     router.refresh();
   }

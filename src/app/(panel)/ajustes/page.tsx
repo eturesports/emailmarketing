@@ -94,7 +94,7 @@ export default async function SettingsPage() {
           />
           <Row
             label="Dominios autorizados"
-            value={env.allowedDomains.length > 0 ? env.allowedDomains.join(", ") : "Sin restricción"}
+            value={env.allowedDomains.length > 0 ? env.allowedDomains.join(", ") : env.isProduction ? "Ninguno: sólo ALLOWED_EMAILS" : "Sin restricción"}
             hint="Variable ALLOWED_DOMAINS del fichero .env."
           />
           <Row

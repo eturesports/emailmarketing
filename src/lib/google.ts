@@ -44,7 +44,9 @@ export function isEmailAllowed(email: string): boolean {
   const emails = env.allowedEmails;
 
   if (emails.includes(normalized)) return true;
-  if (domains.length === 0) return true; // sin restricción configurada
+  // Sin restricción configurada sólo se abre en desarrollo: publicado, dejaría
+  // entrar a cualquiera con una cuenta de Google.
+  if (domains.length === 0) return !env.isProduction;
 
   const domain = normalized.split("@")[1] ?? "";
   return domains.includes(domain);

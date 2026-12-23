@@ -2,6 +2,8 @@ import type { Contact, Recipient } from "@prisma/client";
 import { prisma } from "./db";
 import { CONTACT_STATUS, EVENT_TYPE } from "./constants";
 import { RECIPIENT_TAG, type ResendWebhookEvent } from "./resend";
+import { RESEND_BOUNCED_KEY, RESEND_COMPLAINED_KEY, recordSend } from "./quota";
+import { suppress, type RetiredStatus } from "./suppression";
 import { normalizeEmail } from "./utils";
 
 /** Un buzón lleno o un servidor caído no significa que la dirección sea mala. */
@@ -21,19 +23,19 @@ export async function handleResendEvent(event: ResendWebhookEvent): Promise<void
   switch (event.type) {
     case "email.bounced": {
       if (TEMPORARY_BOUNCES.has((event.data?.bounce?.type ?? "").toLowerCase())) return;
-      const found = await find(event);
+      const found = await find(event, CONTACT_STATUS.BOUNCED);
       if (found) await recordBounce(found, event.data?.bounce?.message ?? null);
       return;
     }
     case "email.suppressed": {
       // Resend no llegó a enviarlo: la dirección ya había rebotado o se quejó antes.
-      const found = await find(event);
+      const found = await find(event, CONTACT_STATUS.BOUNCED);
       if (found) await retire(found.contact, CONTACT_STATUS.BOUNCED);
       if (found?.recipient) await annotate(found.recipient, "Resend tiene bloqueada esta dirección y no lo entregó.");
       return;
     }
     case "email.complained": {
-      const found = await find(event);
+      const found = await find(event, CONTACT_STATUS.COMPLAINED);
       if (found) await recordComplaint(found);
       return;
     }
@@ -48,7 +50,8 @@ export async function handleResendEvent(event: ResendWebhookEvent): Promise<void
   }
 }
 
-async function find(event: ResendWebhookEvent): Promise<Found | null> {
+/** Localiza a quién afecta. Si su contacto ya no existe, `remember` lo deja anotado. */
+async function find(event: ResendWebhookEvent, remember?: RetiredStatus): Promise<Found | null> {
   const { tags, email_id: emailId, to } = event.data ?? {};
   const tagged = Array.isArray(tags) ? tags.find((tag) => tag.name === RECIPIENT_TAG)?.value : tags?.[RECIPIENT_TAG];
 
@@ -61,7 +64,10 @@ async function find(event: ResendWebhookEvent): Promise<Found | null> {
 
   const email = to?.[0];
   const contact = email ? await prisma.contact.findUnique({ where: { email: normalizeEmail(email) } }) : null;
-  return contact ? { contact, recipient: null } : null;
+  if (contact) return { contact, recipient: null };
+
+  if (email && remember) await suppress(normalizeEmail(email), remember);
+  return null;
 }
 
 async function recordBounce({ contact, recipient }: Found, message: string | null): Promise<void> {
@@ -78,6 +84,9 @@ async function recordBounce({ contact, recipient }: Found, message: string | nul
     });
     if (count === 0) return;
 
+    // En la hora del envío, no en la del aviso: así un rebote tardío no cuenta
+    // contra lo enviado después de reanudar.
+    await recordSend(RESEND_BOUNCED_KEY, 1, tx, recipient.sentAt ?? undefined);
     await tx.campaign.update({ where: { id: recipient.campaignId }, data: { bounceCount: { increment: 1 } } });
     await tx.event.create({
       data: {
@@ -106,6 +115,7 @@ async function recordComplaint({ contact, recipient }: Found): Promise<void> {
     });
     if (count === 0) return;
 
+    await recordSend(RESEND_COMPLAINED_KEY, 1, tx, recipient.sentAt ?? undefined);
     await tx.campaign.update({ where: { id: recipient.campaignId }, data: { unsubCount: { increment: 1 } } });
     await tx.event.create({
       data: {

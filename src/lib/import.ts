@@ -1,5 +1,7 @@
 import { prisma } from "./db";
+import { CONTACT_STATUS } from "./constants";
 import { hasConsent, parseConsentDate, type DateOrder } from "./consent";
+import { isRetired, retiredFields, suppressionFor } from "./suppression";
 import type { ColumnMapping } from "./spreadsheet";
 import { isValidEmail, normalizeEmail } from "./utils";
 import { VERIFICATION, verifyEmails } from "./verify";
@@ -111,11 +113,21 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
       ? { verification: check.verification, verificationReason: check.reason, verifiedAt: new Date() }
       : {};
 
+    // Los CSV de esta app y los de otras herramientas traen el estado: quien ya se
+    // había dado de baja allí tampoco entra como suscrito aquí.
+    const fileStatus = Object.values(row)
+      .map((value) => value.trim().toUpperCase())
+      .find(isRetired);
+
     try {
       const existing = await prisma.contact.findUnique({ where: { email } });
 
       if (existing) {
         if (!hasConsent({ ...existing, ...(updateExisting ? consent : {}) })) withoutConsent += 1;
+
+        if (fileStatus && existing.status === CONTACT_STATUS.SUBSCRIBED) {
+          await prisma.contact.update({ where: { id: existing.id }, data: retiredFields(fileStatus) });
+        }
 
         if (!updateExisting) {
           skipped += 1;
@@ -137,6 +149,7 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
         await linkToLists(existing.id, listIds);
         updated += 1;
       } else {
+        const retired = fileStatus ?? (await suppressionFor(email));
         const created = await prisma.contact.create({
           data: {
             email,
@@ -145,6 +158,7 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
             ...consent,
             customFields: JSON.stringify(customFields),
             source: "import",
+            ...(retired ? retiredFields(retired) : {}),
           },
         });
         await linkToLists(created.id, listIds);

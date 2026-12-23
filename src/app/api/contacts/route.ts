@@ -6,6 +6,7 @@ import { handleApi } from "@/lib/api";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
 import { CONTACT_STATUS } from "@/lib/constants";
 import { contactWhere } from "@/lib/contact-filter";
+import { retiredFields, suppressionFor } from "@/lib/suppression";
 import { parseConsentDate } from "@/lib/consent";
 
 export const dynamic = "force-dynamic";
@@ -63,11 +64,12 @@ export async function POST(request: NextRequest) {
     const existing = await prisma.contact.findUnique({ where: { email } });
     if (existing) throw new ApiError(409, "Ya existe un contacto con esa dirección de correo.");
 
+    const retired = await suppressionFor(email);
     const contact = await prisma.contact.create({
       data: {
         ...fields,
         email,
-        status: CONTACT_STATUS.SUBSCRIBED,
+        ...(retired ? retiredFields(retired) : { status: CONTACT_STATUS.SUBSCRIBED }),
         source: "manual",
         consentSource: consentSource?.trim() || null,
         consentAt: consentAt ? parseConsentDate(consentAt, "DMY") : null,

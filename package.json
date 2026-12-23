@@ -15,7 +15,7 @@
     "worker": "tsx scripts/worker.ts",
     "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "db:deploy": "prisma migrate deploy",
-    "vercel-build": "prisma generate && prisma migrate deploy && next build"
+    "vercel-build": "sh scripts/vercel-build.sh"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

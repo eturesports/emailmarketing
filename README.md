@@ -193,6 +193,8 @@ rechazan con un 401.
 - **Freno.** Con un 3 % de rebotes o un 0,06 % de quejas en 30 días las campañas
   se pausan, antes de los límites de Resend (4 % y 0,08 %). Sólo un administrador
   puede reanudar.
+- **Bajas que no se olvidan.** Borrar un contacto deja anotada su baja, rebote o
+  queja en `Suppression`: si se vuelve a importar, entra ya retirado.
 - **Horario.** De lunes a viernes, de 10:00 a 18:00 de Nueva York, salvo que se
   desactive en la campaña.
 
@@ -395,9 +397,10 @@ destinatario.
 
 1. Crea el proyecto desde este repositorio y conéctale una base PostgreSQL del
    Marketplace (por ejemplo, Neon). `DATABASE_URL` debe estar definida también
-   durante la compilación: `vercel-build` aplica ahí las migraciones.
+   durante la compilación: `scripts/vercel-build.sh` aplica ahí las migraciones,
+   sólo en producción y por `DATABASE_URL_UNPOOLED` si existe.
 2. Define el resto de variables de `.env.example`. `ALLOWED_DOMAINS` es
-   imprescindible: vacía, podría entrar cualquier cuenta de Google.
+   imprescindible: vacía, en producción no entra nadie.
 3. `vercel.json` llama a `/api/cron` cada 5 minutos con `CRON_SECRET`.
 
 ---

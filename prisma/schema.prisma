@@ -515,6 +515,14 @@ model ImportJob {
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 }
 
+/// Direcciones que no deben recibir nada, aunque su contacto se haya borrado.
+/// Ver lib/suppression.ts.
+model Suppression {
+  email     String   @id
+  status    String // UNSUBSCRIBED | BOUNCED | COMPLAINED
+  createdAt DateTime @default(now())
+}
+
 model Setting {
   key       String   @id
   value     String

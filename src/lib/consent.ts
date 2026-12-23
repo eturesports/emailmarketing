@@ -8,6 +8,9 @@
  * Este módulo no importa nada del servidor: también lo usa el navegador.
  */
 
+import type { Contact } from "@prisma/client";
+import { CONTACT_STATUS, VERIFICATION } from "./constants";
+
 /** Cómo leer `03/04/2026`: 3 de abril (DMY, España) o 4 de marzo (MDY, EE. UU.). */
 export type DateOrder = "DMY" | "MDY";
 
@@ -46,3 +49,12 @@ export function parseConsentDate(raw: string, order: DateOrder, now = new Date()
   if (year < 2000 || date.getTime() > now.getTime() + 86_400_000) return null;
   return date;
 }
+
+/** Última comprobación antes de enviar: pudo cambiar después de entrar en la cola. */
+export function canReceive(contact: Pick<Contact, "status" | "verification" | "consentSource" | "consentAt">): boolean {
+  return (
+    contact.status === CONTACT_STATUS.SUBSCRIBED && contact.verification !== VERIFICATION.INVALID && hasConsent(contact)
+  );
+}
+
+export const SKIP_REASON = "El contacto ya no está suscrito, su dirección no es válida o no consta su permiso.";

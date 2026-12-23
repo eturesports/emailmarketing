@@ -28,8 +28,8 @@ import {
   type QueuedMessage,
   type Slot,
 } from "./campaign-core";
-import { processResendCampaign } from "./resend-campaign";
-import { CONSENT_FILTER, hasConsent } from "./consent";
+import { processResendCampaign, settleLeftoverBatches } from "./resend-campaign";
+import { CONSENT_FILTER, SKIP_REASON, canReceive, hasConsent } from "./consent";
 import { isWithinWindow, nextWindowStart } from "./send-window";
 import { withWorkerLock } from "./lock";
 import { formatDateTime } from "./utils";
@@ -281,6 +281,9 @@ export async function getPoolCapacity(campaignId: string): Promise<PoolCapacity>
   };
 }
 
+export const MISSING_ADDRESS_MESSAGE =
+  "Falta la dirección postal del pie, obligatoria en Estados Unidos. Añádela en Ajustes.";
+
 export const MIXED_SENDERS_MESSAGE =
   "Una campaña no puede mezclar remitentes de Google y de Resend. Deja sólo los de una vía.";
 
@@ -340,6 +343,10 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
   }
 
   const resendCount = senders.filter((sender) => transportOf(sender) === TRANSPORT.RESEND).length;
+  if (resendCount === 0) {
+    const leftover = await settleLeftoverBatches(campaign, deadline);
+    if (leftover) return leftover;
+  }
   if (resendCount > 0 && resendCount < senders.length) {
     await pause(campaignId, MIXED_SENDERS_MESSAGE);
     return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "auth", message: MIXED_SENDERS_MESSAGE };
@@ -351,6 +358,12 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
   if (outsideHours) {
     const message = `Fuera del horario de Estados Unidos. Sigue el ${formatDateTime(nextWindowStart())}.`;
     return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "window", message };
+  }
+
+  const identity = await getMailIdentity();
+  if (!identity.address) {
+    await pause(campaignId, MISSING_ADDRESS_MESSAGE);
+    return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "auth", message: MISSING_ADDRESS_MESSAGE };
   }
 
   const capacities = await getCapacity(senders);
@@ -421,7 +434,7 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
 
   // La base de los enlaces se resuelve una vez por lote, no por correo: es una
   // consulta a los ajustes y no cambia a mitad de pasada.
-  const [trackingBase, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
+  const trackingBase = await getTrackingBaseUrl();
 
   let sent = 0;
   let failed = 0;
@@ -433,10 +446,10 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
       const contact = message.contact;
 
       // El contacto pudo darse de baja entre que se encoló y ahora.
-      if (contact.status !== CONTACT_STATUS.SUBSCRIBED || !hasConsent(contact)) {
+      if (!canReceive(contact) || message.step?.isActive === false) {
         await prisma.recipient.update({
           where: { id: message.id },
-          data: { status: RECIPIENT_STATUS.SKIPPED, error: "El contacto ya no está suscrito o no consta su permiso." },
+          data: { status: RECIPIENT_STATUS.SKIPPED, error: SKIP_REASON },
         });
         continue;
       }
@@ -623,11 +636,13 @@ async function runPass(batchSize: number, deadline: number): Promise<CronResult>
   const activated: string[] = [];
   for (const campaign of due) {
     await buildQueue(campaign.id);
-    await prisma.campaign.update({
-      where: { id: campaign.id },
+    // Preparar la cola lleva su tiempo: si mientras tanto la han cancelado o han
+    // cambiado la hora, no se activa.
+    const { count } = await prisma.campaign.updateMany({
+      where: { id: campaign.id, status: CAMPAIGN_STATUS.SCHEDULED, scheduledAt: { lte: now } },
       data: { status: CAMPAIGN_STATUS.SENDING, startedAt: new Date(), lastError: null },
     });
-    activated.push(campaign.id);
+    if (count > 0) activated.push(campaign.id);
   }
 
   // Los seguimientos se encolan antes de procesar, para que entren en esta

@@ -191,9 +191,10 @@ export async function finalizeIfComplete(campaignId: string): Promise<void> {
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
   if (!campaign || campaign.status !== CAMPAIGN_STATUS.SENDING) return;
 
-  await prisma.campaign.update({
-    where: { id: campaignId },
-    data: { status: CAMPAIGN_STATUS.SENT, completedAt: new Date() },
+  // Condicionado: alguien puede haberla pausado entre la lectura y esta línea.
+  await prisma.campaign.updateMany({
+    where: { id: campaignId, status: CAMPAIGN_STATUS.SENDING },
+    data: { status: CAMPAIGN_STATUS.SENT, completedAt: campaign.completedAt ?? new Date() },
   });
 }
 

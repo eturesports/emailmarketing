@@ -12,8 +12,8 @@ import {
   type QueuedMessage,
   type Slot,
 } from "./campaign-core";
-import { hasConsent } from "./consent";
-import { getCapacity, quotaKeyFor, recordSend } from "./quota";
+import { CONSENT_FILTER, SKIP_REASON, canReceive } from "./consent";
+import { RESEND_KEY, getCapacity, recordSend } from "./quota";
 import {
   RESEND_BATCH_SIZE,
   RESEND_RATE_LIMIT_PER_SECOND,
@@ -159,8 +159,13 @@ export async function processResendCampaign(
     if (tripped) return finish(tripped);
 
     const capacities = await getCapacity(senders);
+    const readiness = senders.map(transportReadiness);
+    if (!readiness.some((entry) => entry.ready)) {
+      const message = readiness.map((entry) => entry.reason).join(" ");
+      return finish({ kind: "stop", stopped: "auth", message, pause: true });
+    }
     const slots: Slot[] = senders.flatMap((sender, index) =>
-      transportReadiness(sender).ready && capacities[index].remaining > 0
+      readiness[index].ready && capacities[index].remaining > 0
         ? [{ capacity: capacities[index], sender, remaining: capacities[index].remaining, context: null, disabled: false, sent: 0 }]
         : [],
     );
@@ -198,12 +203,12 @@ export async function processResendCampaign(
 
     // La baja puede haber llegado después de entrar en la cola.
     const blocked = pending.filter(
-      ({ contact }) => contact.status !== CONTACT_STATUS.SUBSCRIBED || !hasConsent(contact),
+      ({ contact, step }) => !canReceive(contact) || step?.isActive === false,
     );
     if (blocked.length > 0) {
       await prisma.recipient.updateMany({
         where: { id: { in: blocked.map((entry) => entry.id) }, status: RECIPIENT_STATUS.PENDING },
-        data: { status: RECIPIENT_STATUS.SKIPPED, error: "El contacto ya no está suscrito o no consta su permiso." },
+        data: { status: RECIPIENT_STATUS.SKIPPED, error: SKIP_REASON },
       });
     }
     const blockedIds = new Set(blocked.map((entry) => entry.id));
@@ -316,10 +321,49 @@ async function settleOpenBatches(pass: Pass): Promise<Outcome> {
       });
       continue;
     }
+    // Quitar a alguien del lote cambiaría el cuerpo, y sin el mismo cuerpo la
+    // clave no protege a los demás de recibirlo dos veces. Se deja sin confirmar.
+    if (!(await stillEligible(batch))) {
+      await close(batch, "UNCERTAIN", {
+        status: RECIPIENT_STATUS.UNCERTAIN,
+        error: "Resend no confirmó este envío y alguien del lote se dio de baja después, así que no se repite.",
+      });
+      continue;
+    }
     const outcome = await deliver(pass, batch);
     if (outcome.kind === "stop") return outcome;
   }
   return { kind: "next" };
+}
+
+async function stillEligible(batch: SendBatch): Promise<boolean> {
+  const ids = parseIds(batch);
+  const eligible = await prisma.recipient.count({
+    where: { id: { in: ids }, contact: { status: CONTACT_STATUS.SUBSCRIBED, ...CONSENT_FILTER } },
+  });
+  return eligible === ids.length;
+}
+
+/** Resuelve los lotes de Resend abiertos de una campaña que ahora sale por otra vía. */
+export async function settleLeftoverBatches(campaign: Campaign, deadline: number): Promise<ProcessResult | null> {
+  if ((await prisma.sendBatch.count({ where: { campaignId: campaign.id, status: "OPEN" } })) === 0) return null;
+
+  const apiKey = await getResendApiKey();
+  const pass = new Pass(campaign, apiKey ?? "", deadline);
+  const outcome: Outcome = apiKey
+    ? await settleOpenBatches(pass)
+    : { kind: "stop", stopped: "auth", message: "Quedan envíos de Resend por confirmar y no hay clave.", pause: true };
+  if (outcome.kind === "next") return null;
+
+  if (outcome.pause) await pause(campaign.id, outcome.message);
+  return {
+    campaignId: campaign.id,
+    processed: pass.sent + pass.failed,
+    sent: pass.sent,
+    failed: pass.failed,
+    stopped: outcome.stopped,
+    message: outcome.message,
+  };
 }
 
 /** Envía un lote y, si Resend rechaza su contenido, sus mitades. */
@@ -332,7 +376,13 @@ async function deliver(pass: Pass, first: SendBatch): Promise<Outcome> {
     await pass.throttle();
     // Antes de pedir, no después: si el servidor muere a mitad, tiene que constar
     // que este lote pudo salir.
-    await prisma.sendBatch.update({ where: { id: batch.id }, data: { attempts: { increment: 1 } } });
+    // Por lo mismo se descuenta ya del cupo, y sólo se devuelve si seguro que no salió.
+    const { id, attempts, createdAt } = batch;
+    const size = parseIds(batch).length;
+    await prisma.$transaction(async (tx) => {
+      await tx.sendBatch.update({ where: { id }, data: { attempts: { increment: 1 } } });
+      if (attempts === 0) await recordSend(RESEND_KEY, size, tx, createdAt);
+    });
 
     let messageIds: string[];
     try {
@@ -356,7 +406,7 @@ async function commit(pass: Pass, batch: SendBatch, messageIds: string[]): Promi
     async (tx) => {
       const recipients = await tx.recipient.findMany({
         where: { id: { in: ids } },
-        select: { id: true, contactId: true, sender: true },
+        select: { id: true, contactId: true },
       });
 
       for (const [index, id] of ids.entries()) {
@@ -389,8 +439,6 @@ async function commit(pass: Pass, batch: SendBatch, messageIds: string[]): Promi
         data: { sentCount: { increment: ids.length }, lastError: null },
       });
       await tx.sendBatch.update({ where: { id: batch.id }, data: { status: "DONE", payload: "", lastError: null } });
-      const sender = recipients.find((entry) => entry.sender)?.sender;
-      if (sender) await recordSend(quotaKeyFor(sender), ids.length, tx);
     },
     { timeout: 30_000 },
   );
@@ -403,19 +451,29 @@ async function handleFailure(pass: Pass, batch: SendBatch, error: unknown, queue
   const message = error instanceof Error ? error.message : "Error desconocido al enviar por Resend";
   const status = error instanceof ResendError ? error.status : 0;
 
-  // Límite de peticiones o del plan: Resend no ha aceptado nada.
+  // Estos rechazos hablan de esta petición, no de las anteriores: si ya se intentó
+  // y no hubo respuesta, aquella pudo salir. El lote sigue OPEN, con su clave.
+  const giveBack = async () => {
+    if (batch.attempts === 0) await refund(batch);
+    await release(batch.attempts === 0 ? [batch, ...queue] : queue, message);
+  };
+
+  // Límite de peticiones o del plan: esta petición no se ha aceptado.
   if (status === 429) {
-    await release([batch, ...queue], message);
+    await giveBack();
     return { kind: "stop", stopped: "quota", message: `Límite de Resend alcanzado: ${message}. Se reintenta solo.` };
   }
 
   // Clave revocada o dominio sin verificar: insistir no arregla nada.
   if (status === 401 || status === 403) {
-    await release([batch, ...queue], message);
+    await giveBack();
     return { kind: "stop", stopped: "auth", message: `Resend ha rechazado el envío: ${message}`, pause: true };
   }
 
-  if (status === 400 || status === 422) {
+  // Contenido no válido o demasiado grande. Aquí un intento anterior tampoco pudo
+  // salir: Resend habría contestado con el resultado guardado para esa clave.
+  if (status === 400 || status === 413 || status === 422) {
+    await refund(batch);
     const ids = parseIds(batch);
     if (ids.length > 1) {
       queue.unshift(...(await split(batch, ids, message)));
@@ -492,6 +550,11 @@ async function reject(batch: SendBatch, recipientId: string, message: string): P
     });
     await tx.sendBatch.update({ where: { id: batch.id }, data: { status: "FAILED", payload: "", lastError: message } });
   });
+}
+
+/** Devuelve al cupo un lote que con seguridad no salió. */
+async function refund(batch: SendBatch): Promise<void> {
+  await recordSend(RESEND_KEY, -parseIds(batch).length, prisma, batch.createdAt);
 }
 
 /** Devuelve a la cola lotes que con seguridad no han salido. */
