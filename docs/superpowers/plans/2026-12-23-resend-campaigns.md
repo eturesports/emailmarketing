@@ -13,12 +13,12 @@
 - `03/04/2026` in the Excel: read by the chosen date order, never guessed.
 
 ## Tasks
-- [ ] 1. PostgreSQL, initial migration, test harness (`prisma/`, `tests/`).
-- [ ] 2. Pure rules: `lib/consent.ts` (`parseConsentDate`, `hasConsent`), `lib/ramp.ts` (`rampLimit`),
+- [x] 1. PostgreSQL, initial migration, test harness (`prisma/`, `tests/`).
+- [x] 2. Pure rules: `lib/consent.ts` (`parseConsentDate`, `hasConsent`), `lib/ramp.ts` (`rampLimit`),
       `lib/send-window.ts` (`isWithinWindow`, `nextWindowStart`), `lib/safety.ts` (`judge`).
-- [ ] 3. Consent through import, contact editor, queue and send time; no resubscribe on import.
-- [ ] 4. `lib/lock.ts` (`withWorkerLock`), `sendBatchViaResend`, `lib/resend-campaign.ts` (claim, store, dispatch, split on 422, resume).
-- [ ] 5. Ramp in `lib/quota.ts`; safety brake and window in the worker; admin acknowledgement on resume.
-- [ ] 6. Webhook: attribute by tag, count each bounce or complaint once, 500 on failure so Resend retries.
-- [ ] 7. Footer, preheader, English unsubscribe page, sender identity settings.
-- [ ] 8. UI for all of the above; import in chunks; README; full verification.
+- [x] 3. Consent through import, contact editor, queue and send time; no resubscribe on import.
+- [x] 4. `lib/lock.ts` (`withWorkerLock`), `sendBatchViaResend`, `lib/resend-campaign.ts` (claim, store, dispatch, split on 422, resume).
+- [x] 5. Ramp in `lib/quota.ts`; safety brake and window in the worker; admin acknowledgement on resume.
+- [x] 6. Webhook: attribute by tag, count each bounce or complaint once, 500 on failure so Resend retries.
+- [x] 7. Footer, preheader, English unsubscribe page, sender identity settings.
+- [x] 8. UI for all of the above; import in chunks; README; full verification.
