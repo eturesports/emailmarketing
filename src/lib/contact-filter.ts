@@ -23,6 +23,21 @@ export function contactWhere({ q, status, listId, verification, consent, company
   };
 }
 
+/** Los contactos de una vista guardada: sus filtros, sin columnas ni orden. */
+export function viewWhere(query: string): Prisma.ContactWhereInput {
+  const params = new URLSearchParams(query);
+  const get = (name: string) => params.get(name) ?? undefined;
+  return contactWhere({
+    q: get("q"),
+    status: get("status"),
+    listId: get("listId"),
+    verification: get("verification"),
+    consent: get("consent"),
+    companyId: get("companyId"),
+    f: params.getAll("f"),
+  });
+}
+
 /** Una condición a medida, en el idioma de la base de datos. */
 function conditionWhere({ field, op, value }: { field: string; op: string; value: string }): Prisma.ContactWhereInput {
   const definition = FILTER_FIELDS.find((candidate) => candidate.key === field)!;

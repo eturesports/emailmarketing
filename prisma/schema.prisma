@@ -212,6 +212,20 @@ model SavedView {
   createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
+
+  campaigns CampaignView[]
+}
+
+/// Una vista guardada usada como destinatarios de una campaña (un segmento):
+/// reciben el correo los contactos que cumplen sus filtros al preparar el envío.
+model CampaignView {
+  campaignId String
+  viewId     String
+
+  campaign Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  view     SavedView @relation(fields: [viewId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, viewId])
 }
 
 model ContactList {
@@ -314,6 +328,7 @@ model Campaign {
   updatedAt DateTime @updatedAt
 
   lists      CampaignList[]
+  views      CampaignView[]
   senders    CampaignSender[]
   steps      SequenceStep[]
   recipients Recipient[]

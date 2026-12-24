@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { viewWhere } from "@/lib/contact-filter";
 import { requireUser } from "@/lib/auth";
 import { getCapacity } from "@/lib/quota";
 import { transportReadiness } from "@/lib/transport";
@@ -35,7 +36,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
 
   const campaign = await prisma.campaign.findUnique({
     where: { id },
-    include: { lists: true, senders: true, steps: { orderBy: { position: "asc" } }, sender: true },
+    include: { lists: true, views: true, senders: true, steps: { orderBy: { position: "asc" } }, sender: true },
   });
   if (!campaign) notFound();
 
@@ -72,6 +73,21 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
   );
 
   if (editable) {
+    const savedViews = await prisma.savedView.findMany({ orderBy: { createdAt: "asc" } });
+    // Cuántos de cada vista recibirían hoy el correo: suscritos, con permiso y con dirección válida.
+    const viewCounts = await Promise.all(
+      savedViews.map((view) =>
+        prisma.contact.count({
+          where: {
+            AND: [
+              viewWhere(view.query),
+              { status: CONTACT_STATUS.SUBSCRIBED, verification: { not: VERIFICATION.INVALID }, ...CONSENT_FILTER },
+            ],
+          },
+        }),
+      ),
+    );
+
     const [lists, senderAccounts, sampleContacts] = await Promise.all([
       prisma.contactList.findMany({
         orderBy: { name: "asc" },
@@ -141,6 +157,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             status: campaign.status,
             scheduledAt: campaign.scheduledAt?.toISOString() ?? null,
             listIds: campaign.lists.map((entry) => entry.listId),
+            viewIds: campaign.views.map((entry) => entry.viewId),
             senderIds: campaign.senders.map((entry) => entry.senderId),
             totalRecipients: campaign.totalRecipients,
           }}
@@ -150,6 +167,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             color: list.color,
             contactCount: list._count.memberships,
           }))}
+          views={savedViews.map((view, index) => ({ id: view.id, name: view.name, contactCount: viewCounts[index] }))}
           senders={senders}
           steps={campaign.steps.map((step) => ({
             id: step.id,

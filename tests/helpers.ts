@@ -8,7 +8,7 @@ export { prisma };
 
 export async function reset(): Promise<void> {
   await prisma.$executeRawUnsafe(
-    `TRUNCATE "Contact","Company","SavedView","ContactList","Campaign","Sender","SendLog","Setting","SendBatch","WorkerLock","Suppression","ImportJob","User","Event" CASCADE`,
+    `TRUNCATE "Contact","Company","SavedView","CampaignView","ContactList","Campaign","Sender","SendLog","Setting","SendBatch","WorkerLock","Suppression","ImportJob","User","Event" CASCADE`,
   );
   await settings.setResendApiKey("re_prueba");
   await settings.setMailIdentity({ company: "Eture Sports", address: "1 Test Street, Miami, FL 33101" });

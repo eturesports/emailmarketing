@@ -21,6 +21,8 @@ const schema = z.object({
   businessHoursOnly: z.boolean().optional(),
   sendRatePerHour: z.number().int().min(10).max(20000).optional(),
   listIds: z.array(z.string()).optional(),
+  /** Vistas guardadas de contactos que hacen de segmento. */
+  viewIds: z.array(z.string()).optional(),
   /** Cuentas que se reparten el envío. Vacío = sólo quien creó la campaña. */
   senderIds: z.array(z.string()).optional(),
 });
@@ -41,11 +43,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) throw new ApiError(400, "Datos no válidos.");
 
-    const { listIds, senderIds, ...fields } = parsed.data;
+    const { listIds, viewIds, senderIds, ...fields } = parsed.data;
 
     // Cambiar el contenido de una campaña ya enviada falsearía el histórico:
     // lo que quedó en los buzones no se puede reescribir.
-    const touchesContent = Object.keys(fields).length > 0 || listIds !== undefined || senderIds !== undefined;
+    const touchesContent = Object.keys(fields).length > 0 || listIds !== undefined || viewIds !== undefined || senderIds !== undefined;
     if (touchesContent && !EDITABLE.has(campaign.status)) {
       throw new ApiError(409, "Esta campaña ya se está enviando o se ha enviado, así que no se puede editar.");
     }
@@ -66,10 +68,20 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       }
     }
 
-    if (listIds) {
-      await prisma.campaignList.deleteMany({ where: { campaignId: id } });
-      if (listIds.length > 0) {
-        await prisma.campaignList.createMany({ data: listIds.map((listId) => ({ campaignId: id, listId })) });
+    if (viewIds) {
+      const known = await prisma.savedView.findMany({ where: { id: { in: viewIds } }, select: { id: true } });
+      await prisma.campaignView.deleteMany({ where: { campaignId: id } });
+      if (known.length > 0) {
+        await prisma.campaignView.createMany({ data: known.map((view) => ({ campaignId: id, viewId: view.id })) });
+      }
+    }
+
+    if (listIds || viewIds) {
+      if (listIds) {
+        await prisma.campaignList.deleteMany({ where: { campaignId: id } });
+        if (listIds.length > 0) {
+          await prisma.campaignList.createMany({ data: listIds.map((listId) => ({ campaignId: id, listId })) });
+        }
       }
       // Recalcular la cola mantiene actualizado el recuento de destinatarios
       // que se muestra antes de enviar.

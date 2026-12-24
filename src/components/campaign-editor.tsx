@@ -24,11 +24,13 @@ export type EditableCampaign = {
   status: string;
   scheduledAt: string | null;
   listIds: string[];
+  viewIds: string[];
   senderIds: string[];
   totalRecipients: number;
 };
 
 type ListOption = { id: string; name: string; color: string; contactCount: number };
+export type ViewOption = { id: string; name: string; contactCount: number };
 
 export type SenderOption = {
   id: string;
@@ -48,6 +50,7 @@ type Tab = "contenido" | "destinatarios" | "secuencia" | "remitentes" | "ajustes
 export function CampaignEditor({
   campaign: initial,
   lists,
+  views,
   senders,
   steps,
   customFieldKeys,
@@ -55,6 +58,7 @@ export function CampaignEditor({
 }: {
   campaign: EditableCampaign;
   lists: ListOption[];
+  views: ViewOption[];
   senders: SenderOption[];
   steps: SequenceStepView[];
   customFieldKeys: string[];
@@ -83,8 +87,9 @@ export function CampaignEditor({
 
   const reach = useMemo(
     () =>
-      lists.filter((list) => campaign.listIds.includes(list.id)).reduce((total, list) => total + list.contactCount, 0),
-    [lists, campaign.listIds],
+      lists.filter((list) => campaign.listIds.includes(list.id)).reduce((total, list) => total + list.contactCount, 0) +
+      views.filter((view) => campaign.viewIds.includes(view.id)).reduce((total, view) => total + view.contactCount, 0),
+    [lists, views, campaign.listIds, campaign.viewIds],
   );
 
   // Si no se elige ninguna cuenta, envía sólo quien creó la campaña. El techo
@@ -124,6 +129,13 @@ export function CampaignEditor({
       campaign.senderIds.includes(id)
         ? campaign.senderIds.filter((value) => value !== id)
         : [...campaign.senderIds, id],
+    );
+  }
+
+  function toggleView(id: string) {
+    update(
+      "viewIds",
+      campaign.viewIds.includes(id) ? campaign.viewIds.filter((value) => value !== id) : [...campaign.viewIds, id],
     );
   }
 
@@ -174,6 +186,7 @@ export function CampaignEditor({
         businessHoursOnly: campaign.businessHoursOnly,
         sendRatePerHour: campaign.sendRatePerHour,
         listIds: campaign.listIds,
+        viewIds: campaign.viewIds,
         senderIds: campaign.senderIds,
       }),
     });
@@ -233,7 +246,7 @@ export function CampaignEditor({
     else setMessage({ tone: "danger", text: "No se ha podido borrar la campaña." });
   }
 
-  const canSend = campaign.subject.trim() && campaign.html.trim() && campaign.listIds.length > 0;
+  const canSend = campaign.subject.trim() && campaign.html.trim() && campaign.listIds.length + campaign.viewIds.length > 0;
   const isScheduled = initial.status === "SCHEDULED";
 
   return (
@@ -396,10 +409,45 @@ export function CampaignEditor({
                 })
               )}
             </div>
+            <div className="border-t border-line px-5 py-4">
+              <h3 className="text-sm font-medium">Vistas guardadas (segmentos)</h3>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Recibe el correo quien cumpla los filtros de la vista en el momento de preparar el envío. Las vistas se
+                crean en Contactos, con &quot;Guardar esta vista&quot;.
+              </p>
+              <div className="mt-3 space-y-1.5">
+                {views.length === 0 ? (
+                  <p className="text-sm text-ink-faint">Todavía no hay vistas guardadas.</p>
+                ) : (
+                  views.map((view) => {
+                    const checked = campaign.viewIds.includes(view.id);
+                    return (
+                      <label
+                        key={view.id}
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-3 transition-colors ${
+                          checked ? "border-brand-soft bg-brand-tint" : "border-line"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleView(view.id)}
+                          className="size-4 shrink-0 rounded border-line bg-surface-2 accent-brand"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-sm">{view.name}</span>
+                        <span className="shrink-0 text-xs tabular-nums text-ink-faint">
+                          {formatNumber(view.contactCount)}
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
             <div className="border-t border-line px-5 py-3 text-sm">
               Alcance: <strong>{formatNumber(reach)}</strong>{" "}
               <span className="text-xs text-ink-faint">
-                (con permiso y sin dar de baja; quien esté en varias listas recibe uno solo)
+                (con permiso y sin dar de baja; quien esté en varias listas o vistas recibe uno solo)
               </span>
             </div>
           </Card>

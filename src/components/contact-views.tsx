@@ -59,7 +59,12 @@ export function ContactViews({
 
   async function remove(view: SavedViewOption) {
     if (!confirm(`¿Borrar la vista «${view.name}»? Los contactos no se tocan.`)) return;
-    await fetch(`/api/views/${view.id}`, { method: "DELETE" });
+    const response = await fetch(`/api/views/${view.id}`, { method: "DELETE" });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      alert(data.error ?? "No se ha podido borrar la vista.");
+      return;
+    }
     router.refresh();
   }
 

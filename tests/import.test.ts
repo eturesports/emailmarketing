@@ -160,3 +160,43 @@ test("contactos: condiciones a medida y orden", async () => {
   assert.equal(parseSort("password", "asc"), null);
   assert.equal(cleanViewQuery("page=2&sort=pais&dir=desc&f=pais:es:Spain&f=x:y:z"), "sort=pais&dir=desc&f=pais%3Aes%3ASpain");
 });
+
+test("segmentos: una campaña envía a quien cumple la vista, sólo con permiso y sin repetir", async () => {
+  const { buildQueue } = await import("../src/lib/sender");
+  const { campaign } = await createCampaign(2);
+  const permiso = { consentSource: "Formulario", consentAt: new Date("2026-01-01") };
+  await prisma.contact.createMany({
+    data: [
+      { email: "es1@x.test", country: "Spain", ...permiso },
+      { email: "es2@x.test", country: "Spain", ...permiso },
+      { email: "sin-permiso@x.test", country: "Spain" },
+      { email: "baja@x.test", country: "Spain", status: "UNSUBSCRIBED", ...permiso },
+      { email: "us@x.test", country: "United States", ...permiso },
+    ],
+  });
+  const view = await prisma.savedView.create({ data: { name: "España", query: "f=pais%3Aes%3ASpain&cols=pais" } });
+  await prisma.campaignView.create({ data: { campaignId: campaign.id, viewId: view.id } });
+
+  const queued = async () =>
+    (await prisma.recipient.findMany({ where: { campaignId: campaign.id }, include: { contact: true } }))
+      .map((entry) => entry.contact.email)
+      .filter((email) => !email.startsWith("c"))
+      .sort();
+
+  const first = await buildQueue(campaign.id);
+  assert.deepEqual(await queued(), ["es1@x.test", "es2@x.test"]);
+  assert.equal(first.total, 4); // los 2 de la lista y los 2 de la vista
+  assert.equal(first.skippedNoConsent, 1);
+  assert.equal(first.skippedUnsubscribed, 1);
+
+  // Quien ya está en la lista y además cumple la vista recibe uno solo.
+  const inList = await prisma.contact.findFirstOrThrow({ where: { email: { startsWith: "c0-" } } });
+  await prisma.contact.update({ where: { id: inList.id }, data: { country: "Spain" } });
+  assert.equal((await buildQueue(campaign.id)).total, 4);
+
+  // Sin la vista, sus contactos salen de la cola; sin lista ni vista no queda nadie.
+  await prisma.campaignView.deleteMany({ where: { campaignId: campaign.id } });
+  assert.deepEqual([await buildQueue(campaign.id).then((r) => r.total), await queued()], [2, []]);
+  await prisma.campaignList.deleteMany({ where: { campaignId: campaign.id } });
+  assert.equal((await buildQueue(campaign.id)).total, 0);
+});

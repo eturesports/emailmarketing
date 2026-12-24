@@ -1,4 +1,5 @@
-import type { Campaign, Contact, Sender, SequenceStep, User } from "@prisma/client";
+import type { Campaign, Contact, Prisma, Sender, SequenceStep, User } from "@prisma/client";
+import { viewWhere } from "./contact-filter";
 import { prisma } from "./db";
 import {
   CAMPAIGN_STATUS,
@@ -71,7 +72,7 @@ export type BuildQueueResult = {
 const INSERT_CHUNK = 1000;
 
 /**
- * Crea el envío inicial para cada contacto de las listas de la campaña.
+ * Crea el envío inicial para cada contacto de las listas y las vistas de la campaña.
  *
  * Es idempotente. Además de añadir los que faltan, **retira** de la cola a quien
  * ya no está en las listas elegidas: si no, quitar una lista de un borrador
@@ -80,11 +81,21 @@ const INSERT_CHUNK = 1000;
 export async function buildQueue(campaignId: string): Promise<BuildQueueResult> {
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
-    include: { lists: true },
+    include: { lists: true, views: { include: { view: true } } },
   });
   if (!campaign) throw new Error("La campaña no existe.");
 
-  const inLists = { memberships: { some: { listId: { in: campaign.lists.map((entry) => entry.listId) } } } };
+  // Los destinatarios son quienes están en alguna de las listas o cumplen los
+  // filtros de alguna de las vistas (segmentos) en este momento. Sin listas ni
+  // vistas no es nadie: un OR vacío no casa con ningún contacto.
+  const inLists: Prisma.ContactWhereInput = {
+    OR: [
+      ...(campaign.lists.length > 0
+        ? [{ memberships: { some: { listId: { in: campaign.lists.map((entry) => entry.listId) } } } }]
+        : []),
+      ...campaign.views.map((entry) => viewWhere(entry.view.query)),
+    ],
+  };
 
   await prisma.recipient.deleteMany({
     where: { campaignId, stepKey: INITIAL_STEP_KEY, status: RECIPIENT_STATUS.PENDING, NOT: { contact: inLists } },

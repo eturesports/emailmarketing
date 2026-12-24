@@ -40,7 +40,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const campaign = await prisma.campaign.findUnique({
       where: { id },
-      include: { sender: { include: { user: true } }, lists: true },
+      include: { sender: { include: { user: true } }, lists: true, views: true },
     });
     if (!campaign) throw new ApiError(404, "La campaña no existe.");
 
@@ -238,14 +238,16 @@ async function queueOrFail(campaignId: string): Promise<BuildQueueResult> {
     400,
     queue.skippedNoConsent > 0
       ? `No se puede enviar a nadie: a ${queue.skippedNoConsent} contacto(s) les falta el origen o la fecha del permiso.`
-      : "No hay destinatarios: las listas seleccionadas están vacías o todos están de baja.",
+      : "No hay destinatarios: las listas y vistas seleccionadas están vacías o todos están de baja.",
   );
 }
 
-function assertReadyToSend(campaign: { status: string; subject: string; html: string; lists: unknown[] }): void {
+function assertReadyToSend(campaign: { status: string; subject: string; html: string; lists: unknown[]; views: unknown[] }): void {
   if (campaign.status === CAMPAIGN_STATUS.SENDING) throw new ApiError(409, "La campaña ya se está enviando.");
   if (campaign.status === CAMPAIGN_STATUS.SENT) throw new ApiError(409, "Esta campaña ya se envió.");
   if (!campaign.subject.trim()) throw new ApiError(400, "La campaña necesita un asunto.");
   if (!campaign.html.trim()) throw new ApiError(400, "La campaña necesita un contenido.");
-  if (campaign.lists.length === 0) throw new ApiError(400, "Selecciona al menos una lista de contactos.");
+  if (campaign.lists.length === 0 && campaign.views.length === 0) {
+    throw new ApiError(400, "Selecciona al menos una lista o una vista de contactos.");
+  }
 }
