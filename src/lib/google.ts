@@ -13,12 +13,16 @@ import { absoluteUrl, env } from "./env";
  *  - gmail.settings.basic: leer los alias "enviar como" configurados en Gmail,
  *    para poder mandar desde marketing@ en lugar de la dirección personal.
  */
+export const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+
 export const OAUTH_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile",
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/gmail.settings.basic",
+  // Leer (nunca escribir) las hojas de cálculo de Drive que se importan como contactos.
+  SHEETS_SCOPE,
 ];
 
 export const OAUTH_REDIRECT_PATH = "/api/auth/callback";

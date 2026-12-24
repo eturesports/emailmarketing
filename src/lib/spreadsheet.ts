@@ -4,7 +4,7 @@ import { IMPORT_FIELD_ALIASES } from "./constants";
 import { normalizeKey } from "./merge";
 
 /**
- * Importación de contactos desde CSV, TSV o Excel.
+ * Importación de contactos desde CSV, TSV, Excel o una hoja de Google.
  *
  * El flujo tiene dos pasos, como en Mailmeteor: primero se analiza el fichero y
  * se devuelve una vista previa con el mapeo de columnas que hemos deducido, y
@@ -74,15 +74,41 @@ function parseExcel(data: ArrayBuffer): ParsedSheet {
   writeDatesAsIso(sheet);
   const matrix = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: "" });
 
-  const headerRow = matrix.find((row) => row.some((cell) => String(cell).trim() !== ""));
+  return sheetFromMatrix(matrix);
+}
+
+/** Filas por petición al leer una hoja de Google: la respuesta no puede pasar de 4,5 MB. */
+export const GOOGLE_SHEET_CHUNK_ROWS = 4000;
+
+/** El identificador de una hoja de Google a partir de su enlace (o del propio identificador). */
+export function googleSheetId(link: string): string | null {
+  const text = link.trim();
+  const match = text.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]{20,})/);
+  if (match) return match[1];
+  return /^[\w-]{30,}$/.test(text) ? text : null;
+}
+
+/**
+ * Convierte una tabla de celdas en cabeceras y filas. La primera fila con algo
+ * escrito es la de cabeceras; las filas vacías se saltan.
+ */
+export function sheetFromMatrix(matrix: unknown[][]): ParsedSheet {
+  const headerRow = matrix.find((row) => row.some((cell) => String(cell ?? "").trim() !== ""));
   if (!headerRow) return { headers: [], rows: [], totalRows: 0, truncated: false };
 
-  const headers = headerRow.map((cell, index) => String(cell).trim() || `Columna ${index + 1}`);
+  // Dos columnas con el mismo nombre no pueden pisarse: la segunda lleva su número.
+  const seen = new Set<string>();
+  const headers = headerRow.map((cell, index) => {
+    let name = String(cell ?? "").trim() || `Columna ${index + 1}`;
+    if (seen.has(name)) name = `${name} (${index + 1})`;
+    seen.add(name);
+    return name;
+  });
   const startIndex = matrix.indexOf(headerRow) + 1;
 
   const allRows: Array<Record<string, string>> = [];
   for (const row of matrix.slice(startIndex)) {
-    if (!row.some((cell) => String(cell).trim() !== "")) continue;
+    if (!row.some((cell) => String(cell ?? "").trim() !== "")) continue;
     const record: Record<string, string> = {};
     headers.forEach((header, index) => {
       record[header] = String(row[index] ?? "").trim();

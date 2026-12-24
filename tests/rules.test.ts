@@ -66,3 +66,20 @@ test("vistas: las columnas van en el orden de la tabla y la vista no guarda la p
   assert.deepEqual(parseColumns(undefined), DEFAULT_COLUMNS);
   assert.equal(cleanViewQuery("page=3&status=SUBSCRIBED&otra=1&cols=pais"), "status=SUBSCRIBED&cols=pais");
 });
+
+test("hoja de Google: el enlace da su identificador y las celdas dan cabeceras y filas", async () => {
+  const { googleSheetId, sheetFromMatrix } = await import("../src/lib/spreadsheet");
+  const id = "1AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789-EXAMPLE";
+  assert.equal(googleSheetId(`https://docs.google.com/spreadsheets/d/${id}/edit?usp=drive_link`), id);
+  assert.equal(googleSheetId(`https://docs.google.com/spreadsheets/u/1/d/${id}/edit#gid=777`), id);
+  assert.equal(googleSheetId(id), id);
+  assert.equal(googleSheetId("https://docs.google.com/document/d/abc/edit"), null);
+
+  // Filas vacías en medio, filas más cortas que la cabecera y dos columnas con el mismo nombre.
+  const sheet = sheetFromMatrix([[], ["Email", "Nombre", "", "Email"], ["a@x.test", "Ana"], [], ["b@x.test", "", "z", "c@x.test"]]);
+  assert.deepEqual(sheet.headers, ["Email", "Nombre", "Columna 3", "Email (4)"]);
+  assert.deepEqual(sheet.rows, [
+    { Email: "a@x.test", Nombre: "Ana", "Columna 3": "", "Email (4)": "" },
+    { Email: "b@x.test", Nombre: "", "Columna 3": "z", "Email (4)": "c@x.test" },
+  ]);
+});

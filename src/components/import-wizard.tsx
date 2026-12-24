@@ -39,6 +39,7 @@ function addResults(total: ImportResult | null, chunk: ImportResult): ImportResu
 }
 
 type Step = "upload" | "map" | "done";
+type GoogleTab = { title: string; rows: number };
 
 export function ImportWizard({ lists }: { lists: Array<{ id: string; name: string }> }) {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -58,6 +59,9 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
   const [progress, setProgress] = useState(0);
   const [verify, setVerify] = useState(true);
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [sheetLink, setSheetLink] = useState("");
+  const [google, setGoogle] = useState<{ title: string; tabs: GoogleTab[] } | null>(null);
+  const [loadedRows, setLoadedRows] = useState(0);
 
   const emailColumn = Object.entries(mapping).find(([, target]) => target === "email")?.[0] ?? null;
 
@@ -91,6 +95,59 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
       setError(cause instanceof Error ? cause.message : "No se ha podido leer el fichero.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Paso previo: mira qué pestañas tiene la hoja de Google del enlace. */
+  async function openGoogleSheet(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setGoogle(null);
+    try {
+      const response = await fetch(`/api/import/google-sheet?url=${encodeURIComponent(sheetLink)}`);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error ?? "No se ha podido abrir la hoja.");
+      if (payload.tabs.length === 1) await loadGoogleTab(payload.title, payload.tabs[0]);
+      else setGoogle(payload);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se ha podido abrir la hoja.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Trae una pestaña por tandas y sigue como con un fichero. */
+  async function loadGoogleTab(title: string, tab: GoogleTab) {
+    setBusy(true);
+    setError(null);
+    try {
+      const { GOOGLE_SHEET_CHUNK_ROWS, guessMapping, sheetFromMatrix } = await import("@/lib/spreadsheet");
+      const matrix: string[][] = [];
+      for (let offset = 0; offset < tab.rows; offset += GOOGLE_SHEET_CHUNK_ROWS) {
+        setLoadedRows(offset);
+        const query = new URLSearchParams({ url: sheetLink, tab: tab.title, offset: String(offset) });
+        const response = await fetch(`/api/import/google-sheet?${query}`);
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error ?? "No se ha podido leer la hoja.");
+        // Google no manda las filas vacías del final: hay que guardar el hueco.
+        matrix.length = offset;
+        matrix.push(...payload.values);
+      }
+
+      const sheet = sheetFromMatrix(Array.from(matrix, (row) => row ?? []));
+      if (sheet.rows.length === 0) {
+        throw new Error("Esa pestaña no tiene filas de datos. Comprueba que la primera fila sean cabeceras.");
+      }
+      setData({ ...sheet, filename: `${title} · ${tab.title}`.slice(0, 250), preview: sheet.rows.slice(0, 8) });
+      setMapping(guessMapping(sheet.headers));
+      setGoogle(null);
+      setStep("map");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se ha podido leer la hoja.");
+    } finally {
+      setBusy(false);
+      setLoadedRows(0);
     }
   }
 
@@ -202,7 +259,9 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
             {busy ? (
               <>
                 <Spinner className="size-7 text-brand" />
-                <p className="text-sm text-ink-muted">Analizando el fichero…</p>
+                <p className="text-sm text-ink-muted">
+                  {loadedRows > 0 ? `Leyendo la hoja… ${formatNumber(loadedRows)} filas` : "Analizando…"}
+                </p>
               </>
             ) : (
               <>
@@ -242,6 +301,50 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
           </div>
         </Card>
 
+        <Card className="p-5">
+          <h3 className="text-sm font-medium">O trae una hoja de Google Drive</h3>
+          <p className="mt-1 text-sm text-ink-muted">
+            Pega el enlace de la hoja. Se lee con tu cuenta de Google, así que vale cualquier hoja que tú puedas abrir.
+          </p>
+          <form onSubmit={openGoogleSheet} className="mt-3 flex flex-wrap gap-2">
+            <Input
+              value={sheetLink}
+              onChange={(event) => {
+                setSheetLink(event.target.value);
+                setGoogle(null);
+              }}
+              placeholder="https://docs.google.com/spreadsheets/d/…"
+              aria-label="Enlace de la hoja de Google"
+              className="min-w-0 flex-1"
+            />
+            <Button type="submit" variant="secondary" disabled={busy || !sheetLink.trim()}>
+              Abrir hoja
+            </Button>
+          </form>
+
+          {google ? (
+            <div className="mt-4">
+              <p className="text-sm text-ink">
+                <span className="font-medium">{google.title}</span> tiene {google.tabs.length} pestañas. ¿Cuál
+                importamos?
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {google.tabs.map((tab) => (
+                  <Button
+                    key={tab.title}
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => loadGoogleTab(google.title, tab)}
+                  >
+                    {tab.title}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </Card>
+
         {error ? <Alert tone="danger">{error}</Alert> : null}
 
         <Card className="p-5">
@@ -260,7 +363,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
               <code className="rounded bg-surface-3 px-1 font-mono text-xs">fecha del permiso</code>. Sin ellas se
               guarda, pero no recibe campañas.
             </li>
-            <li>• Del Excel se lee la primera hoja del libro.</li>
+            <li>• Del Excel se lee la primera hoja del libro; de una hoja de Google, la pestaña que elijas.</li>
             <li>
               • Cualquier columna extra (equipo, categoría, tier…) se guarda como campo personalizado y podrás usarla
               en tus correos como <code className="rounded bg-surface-3 px-1 font-mono text-xs">{"{{equipo}}"}</code>.

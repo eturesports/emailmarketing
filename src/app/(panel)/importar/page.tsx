@@ -25,7 +25,7 @@ export default async function ImportPage() {
     <>
       <PageHeader
         title="Importar contactos"
-        description="Sube un CSV o un Excel y la plataforma reconocerá las columnas por ti."
+        description="Sube un CSV o un Excel, o pega el enlace de una hoja de Google, y la plataforma reconocerá las columnas por ti."
       />
 
       <ImportWizard lists={lists} />
