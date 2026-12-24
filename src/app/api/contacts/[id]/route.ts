@@ -32,6 +32,72 @@ const updateSchema = z.object({
 
 type Params = { params: Promise<{ id: string }> };
 
+/** Lo que enseña el panel lateral de un contacto: sus datos, listas, notas y últimos correos. */
+export async function GET(_request: NextRequest, { params }: Params) {
+  return handleApi(async () => {
+    const user = await requireApiUser();
+    const { id } = await params;
+
+    const contact = await prisma.contact.findUnique({
+      where: { id },
+      include: {
+        memberships: { include: { list: { select: { id: true, name: true, color: true } } } },
+        noteItems: { orderBy: { createdAt: "desc" }, include: { author: { select: { name: true, email: true } } } },
+        events: {
+          orderBy: { createdAt: "desc" },
+          take: 12,
+          include: { campaign: { select: { id: true, name: true } } },
+        },
+      },
+    });
+    if (!contact) throw new ApiError(404, "El contacto no existe.");
+
+    return {
+      contact: {
+        id: contact.id,
+        email: contact.email,
+        firstName: contact.firstName,
+        lastName: contact.lastName,
+        company: contact.company,
+        companyId: contact.companyId,
+        jobTitle: contact.jobTitle,
+        phone: contact.phone,
+        country: contact.country,
+        status: contact.status,
+        consentSource: contact.consentSource,
+        consentAt: contact.consentAt,
+        lastSentAt: contact.lastSentAt,
+        createdAt: contact.createdAt,
+        customFields: safeFields(contact.customFields),
+      },
+      lists: contact.memberships.map((membership) => membership.list),
+      notes: contact.noteItems.map((note) => ({
+        id: note.id,
+        body: note.body,
+        author: note.author?.name ?? note.author?.email ?? null,
+        createdAt: note.createdAt,
+        mine: note.authorId === user.id,
+      })),
+      events: contact.events.map((event) => ({
+        id: event.id,
+        type: event.type,
+        createdAt: event.createdAt,
+        campaign: event.campaign,
+      })),
+      canDeleteAnyNote: isAdmin(user),
+    };
+  });
+}
+
+function safeFields(raw: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function PATCH(request: NextRequest, { params }: Params) {
   return handleApi(async () => {
     const user = await requireApiUser();

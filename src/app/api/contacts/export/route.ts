@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
   const companyId = params.get("companyId") ?? "";
 
   const contacts = await prisma.contact.findMany({
-    where: contactWhere({ q: query, status, listId, verification, consent, companyId }),
+    where: contactWhere({ q: query, status, listId, verification, consent, companyId, f: params.getAll("f") }),
     orderBy: { createdAt: "desc" },
   });
 

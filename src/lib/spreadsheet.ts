@@ -6,9 +6,9 @@ import { normalizeKey } from "./merge";
 /**
  * Importación de contactos desde CSV, TSV, Excel o una hoja de Google.
  *
- * El flujo tiene dos pasos, como en Mailmeteor: primero se analiza el fichero y
- * se devuelve una vista previa con el mapeo de columnas que hemos deducido, y
- * después el usuario lo confirma (o lo corrige) y se ejecuta la importación.
+ * El fichero se lee primero en crudo (una tabla de celdas por hoja). Después se
+ * elige la hoja y la fila de cabeceras, se propone a qué campo va cada columna
+ * y el usuario lo confirma o lo corrige antes de importar.
  *
  * El fichero se lee en el navegador y las filas se mandan por tandas: Vercel no
  * admite peticiones de más de 4,5 MB, y así el fichero no sale del ordenador
@@ -24,6 +24,8 @@ export const IMPORT_CHUNK_ROWS = 500;
 export type ParsedSheet = {
   headers: string[];
   rows: Array<Record<string, string>>;
+  /** Número de cada fila en la hoja original (la primera es la 1), para poder señalarla. */
+  rowNumbers: number[];
   totalRows: number;
   truncated: boolean;
 };
@@ -42,39 +44,43 @@ export function isExcelLike(filename: string, mimeType: string): boolean {
   return /\.(xlsx|xlsm|xls|ods)$/i.test(filename) || mimeType.includes("spreadsheet") || mimeType.includes("excel");
 }
 
-/** Analiza el fichero subido y devuelve cabeceras y filas como texto. */
-export function parseSpreadsheet(data: ArrayBuffer, filename: string, mimeType: string): ParsedSheet {
-  if (isExcelLike(filename, mimeType)) return parseExcel(data);
-  if (isCsvLike(filename, mimeType)) return parseCsv(new TextDecoder().decode(data));
+/** Una hoja tal y como viene: celdas de texto, sin decidir aún cuál es la cabecera. */
+export type RawSheet = { name: string; matrix: string[][] };
+
+/**
+ * Lee el fichero y devuelve sus hojas en crudo. Un CSV es una sola hoja; de un
+ * libro de Excel salen todas, para que se pueda elegir cuál importar.
+ */
+export function readSheets(data: ArrayBuffer, filename: string, mimeType: string): RawSheet[] {
+  if (isExcelLike(filename, mimeType)) return readExcel(data);
+  if (isCsvLike(filename, mimeType)) return [{ name: "", matrix: readCsv(new TextDecoder().decode(data)) }];
 
   throw new Error("Formato no soportado. Sube un fichero .csv, .tsv, .xlsx o .xls.");
 }
 
-function parseCsv(content: string): ParsedSheet {
-  // Papaparse deduce el delimitador (coma, punto y coma o tabulador), que es
-  // justo lo que hace falta con los CSV que exporta Excel en español.
-  const result = Papa.parse<Record<string, string>>(content, {
-    header: true,
-    skipEmptyLines: "greedy",
-    transformHeader: (header) => header.trim(),
-  });
-
-  const headers = (result.meta.fields ?? []).filter((header) => header && header.trim() !== "");
-  const allRows = result.data.map((row) => stringifyRow(row, headers));
-
-  return finalize(headers, allRows);
+/** Analiza el fichero subido y devuelve cabeceras y filas como texto (de un Excel, la primera hoja). */
+export function parseSpreadsheet(data: ArrayBuffer, filename: string, mimeType: string): ParsedSheet {
+  return sheetFromMatrix(readSheets(data, filename, mimeType)[0].matrix);
 }
 
-function parseExcel(data: ArrayBuffer): ParsedSheet {
+function readCsv(content: string): string[][] {
+  // Papaparse deduce el delimitador (coma, punto y coma o tabulador), que es
+  // justo lo que hace falta con los CSV que exporta Excel en español. Las líneas
+  // vacías se quedan: así cada fila conserva su número del fichero.
+  const result = Papa.parse<string[]>(content.replace(/^\uFEFF/, ""), { header: false, skipEmptyLines: false });
+  return result.data.map((row) => row.map((cell) => String(cell ?? "")));
+}
+
+function readExcel(data: ArrayBuffer): RawSheet[] {
   const workbook = XLSX.read(data, { type: "array", cellDates: false, cellFormula: false, cellNF: true });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) throw new Error("El libro de Excel no contiene ninguna hoja.");
+  if (workbook.SheetNames.length === 0) throw new Error("El libro de Excel no contiene ninguna hoja.");
 
-  const sheet = workbook.Sheets[sheetName];
-  writeDatesAsIso(sheet);
-  const matrix = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: "" });
-
-  return sheetFromMatrix(matrix);
+  return workbook.SheetNames.map((name) => {
+    const sheet = workbook.Sheets[name];
+    writeDatesAsIso(sheet);
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false, defval: "" });
+    return { name, matrix: matrix.map((row) => row.map((cell) => String(cell ?? ""))) };
+  });
 }
 
 /** Filas por petición al leer una hoja de Google: la respuesta no puede pasar de 4,5 MB. */
@@ -88,35 +94,72 @@ export function googleSheetId(link: string): string | null {
   return /^[\w-]{30,}$/.test(text) ? text : null;
 }
 
+const isFilled = (row: unknown[] | undefined) => Boolean(row?.some((cell) => String(cell ?? "").trim() !== ""));
+
+/** Posición de la primera fila con algo escrito, o -1 si la hoja está vacía. */
+export function firstFilledRow(matrix: unknown[][]): number {
+  return matrix.findIndex(isFilled);
+}
+
+/** Cuántas filas de la hoja tienen algo escrito. */
+export function countFilledRows(matrix: unknown[][]): number {
+  return matrix.reduce((count, row) => count + (isFilled(row) ? 1 : 0), 0);
+}
+
 /**
- * Convierte una tabla de celdas en cabeceras y filas. La primera fila con algo
- * escrito es la de cabeceras; las filas vacías se saltan.
+ * Convierte una tabla de celdas en cabeceras y filas. La fila de cabeceras es la
+ * que se indique (`headerIndex`) o, si no, la primera con algo escrito. Lo que
+ * haya por encima se descarta y las filas vacías se saltan.
  */
-export function sheetFromMatrix(matrix: unknown[][]): ParsedSheet {
-  const headerRow = matrix.find((row) => row.some((cell) => String(cell ?? "").trim() !== ""));
-  if (!headerRow) return { headers: [], rows: [], totalRows: 0, truncated: false };
+export function sheetFromMatrix(matrix: unknown[][], headerIndex?: number): ParsedSheet {
+  const headerAt = headerIndex ?? firstFilledRow(matrix);
+  const headerRow = matrix[headerAt];
+  if (headerAt < 0 || !isFilled(headerRow)) return { headers: [], rows: [], rowNumbers: [], totalRows: 0, truncated: false };
+
+  // Las filas pueden ser más largas que la cabecera: esas columnas también cuentan.
+  let width = headerRow.length;
+  for (let index = headerAt + 1; index < matrix.length; index += 1) width = Math.max(width, matrix[index]?.length ?? 0);
+
+  // Una columna sin nombre y sin un solo dato no es una columna: son celdas en
+  // blanco que Excel o el CSV arrastran al final.
+  const columns: number[] = [];
+  for (let column = 0; column < width; column += 1) {
+    const named = String(headerRow[column] ?? "").trim() !== "";
+    if (named || matrix.some((row, index) => index > headerAt && String(row?.[column] ?? "").trim() !== "")) {
+      columns.push(column);
+    }
+  }
 
   // Dos columnas con el mismo nombre no pueden pisarse: la segunda lleva su número.
   const seen = new Set<string>();
-  const headers = headerRow.map((cell, index) => {
-    let name = String(cell ?? "").trim() || `Columna ${index + 1}`;
-    if (seen.has(name)) name = `${name} (${index + 1})`;
+  const headers = columns.map((column) => {
+    let name = String(headerRow[column] ?? "").trim() || `Columna ${column + 1}`;
+    if (seen.has(name)) name = `${name} (${column + 1})`;
     seen.add(name);
     return name;
   });
-  const startIndex = matrix.indexOf(headerRow) + 1;
 
   const allRows: Array<Record<string, string>> = [];
-  for (const row of matrix.slice(startIndex)) {
-    if (!row.some((cell) => String(cell ?? "").trim() !== "")) continue;
+  const rowNumbers: number[] = [];
+  for (let index = headerAt + 1; index < matrix.length; index += 1) {
+    const row = matrix[index];
+    if (!isFilled(row)) continue;
     const record: Record<string, string> = {};
-    headers.forEach((header, index) => {
-      record[header] = String(row[index] ?? "").trim();
+    columns.forEach((column, position) => {
+      record[headers[position]] = String(row[column] ?? "").trim();
     });
     allRows.push(record);
+    rowNumbers.push(index + 1);
   }
 
-  return finalize(headers, allRows);
+  const truncated = allRows.length > MAX_IMPORT_ROWS;
+  return {
+    headers,
+    rows: truncated ? allRows.slice(0, MAX_IMPORT_ROWS) : allRows,
+    rowNumbers: truncated ? rowNumbers.slice(0, MAX_IMPORT_ROWS) : rowNumbers,
+    totalRows: allRows.length,
+    truncated,
+  };
 }
 
 /**
@@ -134,29 +177,102 @@ function writeDatesAsIso(sheet: XLSX.WorkSheet): void {
   }
 }
 
-function stringifyRow(row: Record<string, unknown>, headers: string[]): Record<string, string> {
-  const record: Record<string, string> = {};
-  for (const header of headers) {
-    const value = row[header];
-    record[header] = value === null || value === undefined ? "" : String(value).trim();
-  }
-  return record;
+// --- Mapeo de columnas -------------------------------------------------------
+
+/**
+ * El permiso sólo se reconoce por su nombre exacto. Una columna «Origen» o
+ * «Fecha» puede ser cualquier cosa, y darla por permiso sería inventarlo.
+ */
+const EXACT_ONLY_FIELDS = new Set(["consentSource", "consentAt"]);
+
+const STOP_WORDS = new Set(["de", "del", "la", "el", "los", "las", "of", "the", "y", "and", "o", "or"]);
+
+/** Palabras que delatan que la columna no habla del contacto, sino de otra persona o de un dato de reserva. */
+const SECONDARY_WORDS = new Set([
+  "padre", "padres", "madre", "madres", "tutor", "tutores", "familia", "familiar",
+  "parent", "parents", "father", "mother", "guardian", "family",
+  "secundario", "secundaria", "secondary", "alternativo", "alternativa", "alternative", "alt",
+  "otro", "otra", "other", "emergencia", "emergency", "2", "3", "4",
+]);
+
+/** Lo único que puede acompañar a «nombre» para que siga siendo el nombre del contacto. */
+const NAME_QUALIFIERS = new Set(["completo", "full", "pila", "first", "given", "jugador", "jugadora", "player", "contacto", "contact"]);
+
+const FUZZY_THRESHOLD = 0.3;
+
+/** Palabras de un nombre de columna: sin tildes, en minúsculas, separando `camelCase` y cifras. */
+function words(text: string): string[] {
+  return text
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/([a-z])(\d)/g, "$1 $2")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
 }
 
-function finalize(headers: string[], rows: Array<Record<string, string>>): ParsedSheet {
-  const truncated = rows.length > MAX_IMPORT_ROWS;
-  return {
-    headers,
-    rows: truncated ? rows.slice(0, MAX_IMPORT_ROWS) : rows,
-    totalRows: rows.length,
-    truncated,
-  };
+/** Distancia de edición contando como un solo cambio dos letras vecinas bailadas («emial»). */
+function editDistance(a: string, b: string): number {
+  let twoBack: number[] = [];
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let best = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) best = Math.min(best, twoBack[j - 2] + 1);
+      current.push(best);
+    }
+    twoBack = previous;
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/** Si una palabra de la columna es la del alias: igual, con una errata o con algo pegado. */
+function sameWord(word: string, alias: string): boolean {
+  if (word === alias) return true;
+  // Con palabras cortas cualquier parecido es casualidad («rol» y «sol»).
+  if (alias.length < 5) return false;
+  if (word.length > alias.length && (word.startsWith(alias) || word.endsWith(alias))) return true;
+  // Las erratas casi nunca caen en la primera letra, y «hombre» no es «nombre».
+  return word[0] === alias[0] && editDistance(word, alias) <= (alias.length >= 8 ? 2 : 1);
+}
+
+const ALIAS_WORDS: Array<[field: string, aliases: string[][]]> = Object.entries(IMPORT_FIELD_ALIASES)
+  .filter(([field]) => !EXACT_ONLY_FIELDS.has(field))
+  .map(([field, aliases]) => [field, aliases.map(words)]);
+
+/** Cuánto del nombre de la columna (de 0 a 1) se explica con los alias del campo. */
+function fuzzyScore(headerWords: string[], field: string, aliases: string[][]): number {
+  const content = headerWords.filter((word) => !STOP_WORDS.has(word));
+  if (content.length === 0 || content.some((word) => SECONDARY_WORDS.has(word))) return 0;
+
+  const explained = new Set<number>();
+  for (const alias of aliases) {
+    const positions = alias.map((aliasWord) => content.findIndex((word) => sameWord(word, aliasWord)));
+    if (positions.every((position) => position >= 0)) positions.forEach((position) => explained.add(position));
+  }
+  if (explained.size === 0) return 0;
+
+  // «Nombre del torneo» o «Team name» no son el nombre de nadie.
+  if (field === "firstName" && content.some((word, index) => !explained.has(index) && !NAME_QUALIFIERS.has(word))) {
+    return 0;
+  }
+
+  const length = (list: string[]) => list.reduce((sum, word) => sum + word.length, 0);
+  return length(content.filter((_, index) => explained.has(index))) / length(content);
 }
 
 /**
  * Deduce a qué campo corresponde cada columna a partir de su nombre.
- * Las columnas que no encajan con ningún alias conocido se proponen como campo
- * personalizado, para no perder información del fichero original.
+ *
+ * Primero por nombre exacto; después, para lo que quede libre, por parecido
+ * («Email principal», «Teléfono móvil», «Club / equipo»). Las columnas que no
+ * encajan con nada se proponen como campo personalizado, para no perder
+ * información del fichero original.
  */
 export function guessMapping(headers: string[]): ColumnMapping {
   const mapping: ColumnMapping = {};
@@ -164,30 +280,43 @@ export function guessMapping(headers: string[]): ColumnMapping {
 
   for (const header of headers) {
     const normalized = normalizeKey(header);
-    let matched: string | null = null;
-
-    for (const [field, aliases] of Object.entries(IMPORT_FIELD_ALIASES)) {
-      if (used.has(field)) continue;
-      if (aliases.some((alias) => normalizeKey(alias) === normalized)) {
-        matched = field;
-        break;
-      }
-    }
-
-    if (matched) {
-      mapping[header] = matched;
-      used.add(matched);
-    } else {
-      mapping[header] = `custom:${header}`;
+    const match = Object.entries(IMPORT_FIELD_ALIASES).find(
+      ([field, aliases]) => !used.has(field) && aliases.some((alias) => normalizeKey(alias) === normalized),
+    );
+    if (match) {
+      mapping[header] = match[0];
+      used.add(match[0]);
     }
   }
 
-  // Sin columna de email no hay importación posible: si ningún alias encajó,
-  // probamos con la primera columna que contenga una arroba en su nombre.
-  if (!Object.values(mapping).includes("email")) {
-    const candidate = headers.find((header) => normalizeKey(header).includes("mail"));
+  // Por parecido: gana la pareja columna-campo que mejor encaja, y cada columna y
+  // cada campo se usan una sola vez. A igualdad, la columna que va antes.
+  const candidates: Array<{ header: string; field: string; score: number }> = [];
+  for (const header of headers) {
+    if (mapping[header]) continue;
+    const headerWords = words(header);
+    for (const [field, aliases] of ALIAS_WORDS) {
+      if (used.has(field)) continue;
+      const score = fuzzyScore(headerWords, field, aliases);
+      if (score >= FUZZY_THRESHOLD) candidates.push({ header, field, score });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  for (const { header, field } of candidates) {
+    if (mapping[header] || used.has(field)) continue;
+    mapping[header] = field;
+    used.add(field);
+  }
+
+  for (const header of headers) mapping[header] ??= `custom:${header}`;
+
+  // Sin columna de email no hay importación posible: si nada encajó, probamos
+  // con la primera columna que lleve «mail» en su nombre.
+  if (!used.has("email")) {
+    const candidate = headers.find((header) => mapping[header].startsWith("custom:") && normalizeKey(header).includes("mail"));
     if (candidate) mapping[candidate] = "email";
   }
 
-  return mapping;
+  // En el orden del fichero, que es como se enseña y como lo recorre el servidor.
+  return Object.fromEntries(headers.map((header) => [header, mapping[header]]));
 }

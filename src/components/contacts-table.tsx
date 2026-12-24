@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, useCallback } from "react";
 import { Badge, Button, Card, Checkbox, EmptyState, Input, Select, Table, Td, Th } from "./ui";
 import { IconSearch, IconTrash, IconUsers } from "./icons";
 import {
@@ -12,8 +12,19 @@ import {
   type Verification,
 } from "@/lib/constants";
 import { cn, formatDate } from "@/lib/utils";
-import { DEFAULT_COLUMNS, cleanViewQuery, parseColumns, type ContactColumn } from "@/lib/contact-view";
-import { ColumnPicker, ContactViews, type SavedViewOption } from "./contact-views";
+import {
+  CONTACT_SORTS,
+  DEFAULT_COLUMNS,
+  cleanViewQuery,
+  encodeCondition,
+  parseColumns,
+  type ContactColumn,
+  type ContactCondition,
+  type ContactSort,
+  type ContactSortKey,
+} from "@/lib/contact-view";
+import { ColumnPicker, ContactViews, FilterBuilder, type SavedViewOption } from "./contact-views";
+import { ContactDrawer } from "./contact-drawer";
 
 export type ContactRow = {
   id: string;
@@ -42,6 +53,8 @@ export function ContactsTable({
   lists,
   filters,
   columns,
+  sort,
+  conditions,
   views,
   company,
   total,
@@ -53,6 +66,9 @@ export function ContactsTable({
   filters: { q: string; status: string; listId: string; verification: string; consent: string; companyId: string };
   /** Las columnas que se enseñan, además del contacto. */
   columns: ContactColumn[];
+  sort: ContactSort | null;
+  /** Condiciones a medida, además de los filtros de siempre. */
+  conditions: ContactCondition[];
   views: SavedViewOption[];
   /** La empresa por la que se filtra, si se filtra por una. */
   company: { id: string; name: string } | null;
@@ -73,10 +89,19 @@ export function ContactsTable({
   const allSelected = contacts.length > 0 && contacts.every((contact) => selected.has(contact.id));
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  const [openId, setOpenId] = useState<string | null>(null);
+  const closeDrawer = useCallback(() => setOpenId(null), []);
+
   const show = (key: ContactColumn) => columns.includes(key);
 
   /** La dirección de la tabla con estos filtros y columnas. */
-  function paramsFor(merged: typeof filters, cols: ContactColumn[], toPage = 1): URLSearchParams {
+  function paramsFor(
+    merged: typeof filters,
+    cols: ContactColumn[],
+    toPage = 1,
+    extra: { conditions?: ContactCondition[]; sort?: ContactSort | null } = {},
+  ): URLSearchParams {
+    const order = extra.sort === undefined ? sort : extra.sort;
     const params = new URLSearchParams();
     if (merged.q) params.set("q", merged.q);
     if (merged.status) params.set("status", merged.status);
@@ -85,11 +110,20 @@ export function ContactsTable({
     if (merged.consent) params.set("consent", merged.consent);
     if (merged.companyId) params.set("companyId", merged.companyId);
     if (cols.join() !== DEFAULT_COLUMNS.join()) params.set("cols", parseColumns(cols.join()).join(","));
+    if (order) {
+      params.set("sort", order.key);
+      params.set("dir", order.dir);
+    }
+    for (const condition of extra.conditions ?? conditions) params.append("f", encodeCondition(condition));
     if (toPage > 1) params.set("page", String(toPage));
     return params;
   }
 
-  const queryString = useMemo(() => cleanViewQuery(paramsFor(filters, columns).toString()), [filters, columns]);
+  const queryString = useMemo(
+    () => cleanViewQuery(paramsFor(filters, columns).toString()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filters, columns, sort, conditions],
+  );
 
   function go(params: URLSearchParams) {
     startTransition(() => router.push(`/contactos${params.toString() ? `?${params}` : ""}`));
@@ -98,6 +132,33 @@ export function ContactsTable({
   function applyFilters(next: Partial<typeof filters> & { page?: number }) {
     const { page: toPage, ...rest } = next;
     go(paramsFor({ ...filters, ...rest }, columns, toPage));
+  }
+
+  /** Pulsar una cabecera ordena: primero de la A a la Z, luego al revés, luego como estaba. */
+  function sortBy(key: ContactSortKey) {
+    const next: ContactSort | null =
+      sort?.key !== key ? { key, dir: "asc" } : sort.dir === "asc" ? { key, dir: "desc" } : null;
+    go(paramsFor(filters, columns, 1, { sort: next }));
+  }
+
+  function SortTh({ column, children }: { column: string; children: React.ReactNode }) {
+    if (!(column in CONTACT_SORTS)) return <Th>{children}</Th>;
+    const key = column as ContactSortKey;
+    const active = sort?.key === key ? sort.dir : null;
+    return (
+      <Th aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}>
+        <button
+          type="button"
+          onClick={() => sortBy(key)}
+          className={cn("inline-flex items-center gap-1 hover:text-ink", active && "text-ink")}
+        >
+          {children}
+          <span aria-hidden className={cn("text-xs", active ? "text-brand" : "text-ink-faint/0")}>
+            {active === "desc" ? "↓" : "↑"}
+          </span>
+        </button>
+      </Th>
+    );
   }
 
   function toggleAll() {
@@ -165,6 +226,8 @@ export function ContactsTable({
 
   return (
     <div className="space-y-4">
+      {openId ? <ContactDrawer id={openId} onClose={closeDrawer} /> : null}
+
       <ContactViews views={views} currentQuery={queryString} />
 
       <Card className="p-3">
@@ -252,6 +315,13 @@ export function ContactsTable({
           <ColumnPicker columns={columns} onChange={(next) => go(paramsFor(filters, next))} />
         </div>
 
+        <div className="mt-2 px-1">
+          <FilterBuilder
+            conditions={conditions}
+            onChange={(next) => go(paramsFor(filters, columns, 1, { conditions: next }))}
+          />
+        </div>
+
         {company ? (
           <p className="mt-2 flex items-center gap-2 px-1 text-xs text-ink-muted">
             Sólo contactos de
@@ -323,7 +393,7 @@ export function ContactsTable({
             icon={<IconUsers size={28} />}
             title="No hay contactos que coincidan"
             description={
-              filters.q || filters.status || filters.listId
+              filters.q || filters.status || filters.listId || conditions.length
                 ? "Prueba a quitar algún filtro o a buscar otra cosa."
                 : "Importa tu base de contactos desde un CSV o un Excel para empezar."
             }
@@ -349,17 +419,17 @@ export function ContactsTable({
                       className="size-4 cursor-pointer rounded border-line bg-surface-2 accent-brand"
                     />
                   </Th>
-                  <Th>Contacto</Th>
-                  {show("empresa") ? <Th>Empresa</Th> : null}
-                  {show("cargo") ? <Th>Cargo</Th> : null}
+                  {SortTh({ column: "contacto", children: "Contacto" })}
+                  {show("empresa") ? SortTh({ column: "empresa", children: "Empresa" }) : null}
+                  {show("cargo") ? SortTh({ column: "cargo", children: "Cargo" }) : null}
                   {show("telefono") ? <Th>Teléfono</Th> : null}
-                  {show("pais") ? <Th>País</Th> : null}
+                  {show("pais") ? SortTh({ column: "pais", children: "País" }) : null}
                   {show("listas") ? <Th>Listas</Th> : null}
-                  {show("estado") ? <Th>Estado</Th> : null}
+                  {show("estado") ? SortTh({ column: "estado", children: "Estado" }) : null}
                   {show("direccion") ? <Th>Dirección</Th> : null}
                   {show("permiso") ? <Th>Origen del permiso</Th> : null}
-                  {show("ultimo") ? <Th>Último envío</Th> : null}
-                  {show("alta") ? <Th>Alta</Th> : null}
+                  {show("ultimo") ? SortTh({ column: "ultimo", children: "Último envío" }) : null}
+                  {show("alta") ? SortTh({ column: "alta", children: "Alta" }) : null}
                 </tr>
               </thead>
               <tbody>
@@ -377,7 +447,16 @@ export function ContactsTable({
                         />
                       </Td>
                       <Td>
-                        <Link href={`/contactos/${contact.id}`} className="group block min-w-0">
+                        <Link
+                          href={`/contactos/${contact.id}`}
+                          onClick={(event) => {
+                            // Con Ctrl o Cmd se abre la ficha en otra pestaña, como cualquier enlace.
+                            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                            event.preventDefault();
+                            setOpenId(contact.id);
+                          }}
+                          className="group block min-w-0"
+                        >
                           <span className="block truncate text-sm font-medium text-ink group-hover:text-brand">
                             {name || contact.email}
                           </span>

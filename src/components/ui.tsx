@@ -413,7 +413,7 @@ export function Th({ children, className, ...props }: React.ThHTMLAttributes<HTM
   return (
     <th
       className={cn(
-        "border-b border-line px-4 py-2.5 text-left text-xs font-mediumr text-ink-muted",
+        "border-b border-line px-4 py-2.5 text-left text-xs font-medium text-ink-muted",
         className,
       )}
       {...props}

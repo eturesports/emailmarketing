@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Wordmark } from "./logo";
 import {
   IconBuilding,
@@ -10,6 +10,7 @@ import {
   IconList,
   IconLogout,
   IconMail,
+  IconSearch,
   IconSend,
   IconSettings,
   IconTemplate,
@@ -18,7 +19,7 @@ import {
 } from "./icons";
 import { cn, initials } from "@/lib/utils";
 
-const NAV = [
+export const NAV = [
   { href: "/panel", label: "Resumen", icon: IconDashboard },
   { href: "/campanas", label: "Campañas", icon: IconMail },
   { href: "/contactos", label: "Contactos", icon: IconUsers },
@@ -29,6 +30,9 @@ const NAV = [
   { href: "/importar", label: "Importar", icon: IconUpload },
   { href: "/ajustes", label: "Ajustes", icon: IconSettings },
 ] as const;
+
+/** El menú de comandos escucha este evento en `window` para abrirse. */
+export const COMMAND_MENU_EVENT = "eture:command-menu";
 
 export type SidebarUser = {
   name: string | null;
@@ -43,6 +47,31 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
 
   const remaining = Math.max(0, quota.limit - quota.sent);
   const percent = quota.limit > 0 ? Math.min(100, (quota.sent / quota.limit) * 100) : 0;
+
+  // En Mac el atajo es Cmd+K; en el resto, Ctrl+K. Se decide en el navegador:
+  // el servidor no sabe en qué teclado se va a pulsar.
+  const [shortcut, setShortcut] = useState("Ctrl K");
+  useEffect(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcut("⌘K");
+  }, []);
+
+  const search = (
+    <div className="px-3 pb-3">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(false);
+          window.dispatchEvent(new Event(COMMAND_MENU_EVENT));
+        }}
+        aria-keyshortcuts="Meta+K Control+K"
+        className="flex w-full items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink"
+      >
+        <IconSearch size={16} className="shrink-0 text-ink-faint" />
+        <span className="flex-1 text-left">Buscar</span>
+        <kbd className="font-sans text-xs text-ink-faint">{shortcut}</kbd>
+      </button>
+    </div>
+  );
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-0.5 px-3">
@@ -150,6 +179,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
             <div className="px-4 pb-4">
               <Wordmark />
             </div>
+            {search}
             {nav}
             {footer}
           </aside>
@@ -160,6 +190,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
         <div className="px-4 py-5">
           <Wordmark />
         </div>
+        {search}
         {nav}
         {footer}
       </aside>

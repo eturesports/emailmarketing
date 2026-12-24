@@ -12,10 +12,13 @@ export function NotesPanel({
   notes,
   target,
   canDeleteAny,
+  onChange,
 }: {
   notes: NoteItem[];
   target: { contactId: string } | { companyId: string };
   canDeleteAny: boolean;
+  /** Quien enseña las notas sin recargar la página (el panel lateral) las vuelve a pedir aquí. */
+  onChange?: () => void;
 }) {
   const router = useRouter();
   const [body, setBody] = useState("");
@@ -38,6 +41,7 @@ export function NotesPanel({
       return;
     }
     setBody("");
+    onChange?.();
     router.refresh();
   }
 
@@ -49,6 +53,7 @@ export function NotesPanel({
       setError(data.error ?? "No se ha podido borrar la nota.");
       return;
     }
+    onChange?.();
     router.refresh();
   }
 

@@ -135,3 +135,28 @@ test("empresas: la ficha se crea sola, sin duplicar por mayúsculas, y se desenl
   await syncCompanies([b.id]);
   assert.equal(await linked(b.id), null);
 });
+
+test("contactos: condiciones a medida y orden", async () => {
+  const { contactWhere, contactOrderBy } = await import("../src/lib/contact-filter");
+  const { parseConditions, parseSort, cleanViewQuery } = await import("../src/lib/contact-view");
+  await prisma.contact.createMany({
+    data: [
+      { email: "a@x.test", firstName: "Ana", country: "Spain", company: "Zeta", createdAt: new Date("2026-01-10") },
+      { email: "b@x.test", firstName: "Bob", country: "United States", company: "Alfa", createdAt: new Date("2026-06-10") },
+      { email: "c@x.test", firstName: "Cleo", country: null, company: "", createdAt: new Date("2026-09-10") },
+    ],
+  });
+  const emails = async (f: string[], sort: ReturnType<typeof parseSort> = null) =>
+    (await prisma.contact.findMany({ where: contactWhere({ f }), orderBy: contactOrderBy(sort) })).map((c) => c.email);
+
+  assert.deepEqual(await emails(["pais:contiene:states"]), ["b@x.test"]);
+  assert.deepEqual(await emails(["pais:vacio:"]), ["c@x.test"]);
+  assert.deepEqual(await emails(["empresa:no_vacio:", "alta:despues:2026-03-01"]), ["b@x.test"]);
+  assert.deepEqual(await emails(["pais:no_contiene:spain"]), ["c@x.test", "b@x.test"]);
+  // Lo que no se entiende se ignora, no rompe la tabla.
+  assert.deepEqual(parseConditions(["inventado:es:1", "alta:antes:ayer", "pais:contiene:"]), []);
+  assert.deepEqual(await emails([], parseSort("empresa", "asc")), ["c@x.test", "b@x.test", "a@x.test"]);
+  assert.deepEqual(await emails([], parseSort("pais", "desc")), ["b@x.test", "a@x.test", "c@x.test"]);
+  assert.equal(parseSort("password", "asc"), null);
+  assert.equal(cleanViewQuery("page=2&sort=pais&dir=desc&f=pais:es:Spain&f=x:y:z"), "sort=pais&dir=desc&f=pais%3Aes%3ASpain");
+});

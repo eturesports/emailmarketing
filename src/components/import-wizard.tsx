@@ -1,22 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Alert, Button, Card, CardHeader, Checkbox, Input, Select, Spinner, Table, Td, Th } from "./ui";
 import { IconCheck, IconUpload } from "./icons";
 import { MAPPABLE_FIELDS } from "@/lib/constants";
 import { formatDate, formatNumber } from "@/lib/utils";
 import { parseConsentDate, type DateOrder } from "@/lib/consent";
 import type { ImportResult } from "@/lib/import";
+import { HeaderStep, type SheetChoice } from "./import/header-step";
+import { ReviewStep, type ImportTable } from "./import/review-step";
+import { Stepper, type ImportStep } from "./import/stepper";
 
-type LoadedFile = {
-  filename: string;
-  headers: string[];
-  totalRows: number;
-  truncated: boolean;
-  preview: Array<Record<string, string>>;
-  rows: Array<Record<string, string>>;
-};
+/** El fichero recién leído: sus hojas en crudo, antes de decidir cuál es la cabecera. */
+type RawFile = { filename: string; sheets: SheetChoice[] };
+
+/** La hoja elegida, ya con sus cabeceras. Las filas van aparte porque se pueden corregir. */
+type LoadedFile = { filename: string; headers: string[]; totalRows: number; truncated: boolean };
+
+const EMPTY_TABLE: ImportTable = { rows: [], rowNumbers: [] };
 
 const MAX_SHOWN_ERRORS = 100;
 
@@ -38,18 +40,21 @@ function addResults(total: ImportResult | null, chunk: ImportResult): ImportResu
   return sum;
 }
 
-type Step = "upload" | "map" | "done";
 type GoogleTab = { title: string; rows: number };
 
 export function ImportWizard({ lists }: { lists: Array<{ id: string; name: string }> }) {
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const [step, setStep] = useState<Step>("upload");
+  const [step, setStep] = useState<ImportStep>("upload");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  const [raw, setRaw] = useState<RawFile | null>(null);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const [headerIndex, setHeaderIndex] = useState(0);
   const [data, setData] = useState<LoadedFile | null>(null);
+  const [table, setTable] = useState<ImportTable>(EMPTY_TABLE);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [selectedLists, setSelectedLists] = useState<string[]>([]);
   const [newListName, setNewListName] = useState("");
@@ -68,11 +73,51 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
   const columnFor = (target: string) => Object.entries(mapping).find(([, value]) => value === target)?.[0] ?? null;
   const dateColumn = columnFor("consentAt");
   const sourceColumn = columnFor("consentSource");
-  const dateSamples = dateColumn
-    ? (data?.rows ?? []).map((row) => row[dateColumn]).filter(Boolean)
-    : [];
-  const dateSample = dateSamples[0];
-  const unreadableDates = dateSamples.filter((value) => !parseConsentDate(value, dateOrder)).length;
+  const { dateSample, unreadableDates } = useMemo(() => {
+    const samples = dateColumn ? table.rows.map((row) => row[dateColumn]).filter(Boolean) : [];
+    return {
+      dateSample: samples[0] as string | undefined,
+      unreadableDates: samples.filter((value) => !parseConsentDate(value, dateOrder)).length,
+    };
+  }, [table.rows, dateColumn, dateOrder]);
+
+  /** Las hojas con algo escrito pasan al paso de la cabecera. */
+  function openSheets(filename: string, sheets: Array<{ name: string; matrix: string[][] }>, emptyMessage: string) {
+    const choices: SheetChoice[] = sheets
+      .map((sheet) => ({
+        ...sheet,
+        firstFilled: sheet.matrix.findIndex((row) => row?.some((cell) => cell.trim() !== "")),
+        filledRows: sheet.matrix.reduce((count, row) => count + (row?.some((cell) => cell.trim() !== "") ? 1 : 0), 0),
+      }))
+      // Una sola fila sería la cabecera sin ningún contacto debajo.
+      .filter((sheet) => sheet.filledRows > 1);
+    if (choices.length === 0) throw new Error(emptyMessage);
+
+    setRaw({ filename, sheets: choices });
+    setSheetIndex(0);
+    setHeaderIndex(choices[0].firstFilled);
+    setStep("header");
+  }
+
+  /** Con la hoja y la fila de cabecera elegidas, se propone a qué campo va cada columna. */
+  async function confirmHeader() {
+    if (!raw) return;
+    setError(null);
+    try {
+      const { guessMapping, sheetFromMatrix } = await import("@/lib/spreadsheet");
+      const choice = raw.sheets[sheetIndex];
+      const sheet = sheetFromMatrix(choice.matrix, headerIndex);
+      if (sheet.rows.length === 0) throw new Error("Debajo de esa fila no hay datos. Elige otra fila como cabecera.");
+
+      const filename = raw.sheets.length > 1 ? `${raw.filename} · ${choice.name}` : raw.filename;
+      setData({ filename: filename.slice(0, 250), headers: sheet.headers, totalRows: sheet.totalRows, truncated: sheet.truncated });
+      setTable({ rows: sheet.rows, rowNumbers: sheet.rowNumbers });
+      setMapping(guessMapping(sheet.headers));
+      setStep("map");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se ha podido leer la hoja.");
+    }
+  }
 
   async function upload(file: File) {
     setBusy(true);
@@ -80,17 +125,14 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
 
     try {
       // El lector de Excel pesa: sólo se descarga al elegir un fichero.
-      const { MAX_FILE_BYTES, guessMapping, parseSpreadsheet } = await import("@/lib/spreadsheet");
+      const { MAX_FILE_BYTES, readSheets } = await import("@/lib/spreadsheet");
       if (file.size > MAX_FILE_BYTES) throw new Error("El fichero supera los 20 MB.");
 
-      const sheet = parseSpreadsheet(await file.arrayBuffer(), file.name, file.type);
-      if (sheet.rows.length === 0) {
-        throw new Error("El fichero no contiene filas de datos. Comprueba que la primera fila sean cabeceras.");
-      }
-
-      setData({ ...sheet, filename: file.name, preview: sheet.rows.slice(0, 8) });
-      setMapping(guessMapping(sheet.headers));
-      setStep("map");
+      openSheets(
+        file.name,
+        readSheets(await file.arrayBuffer(), file.name, file.type),
+        "El fichero no contiene filas de datos. Hace falta una fila con los nombres de las columnas y, debajo, los contactos.",
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se ha podido leer el fichero.");
     } finally {
@@ -122,7 +164,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
     setBusy(true);
     setError(null);
     try {
-      const { GOOGLE_SHEET_CHUNK_ROWS, guessMapping, sheetFromMatrix } = await import("@/lib/spreadsheet");
+      const { GOOGLE_SHEET_CHUNK_ROWS } = await import("@/lib/spreadsheet");
       const matrix: string[][] = [];
       for (let offset = 0; offset < tab.rows; offset += GOOGLE_SHEET_CHUNK_ROWS) {
         setLoadedRows(offset);
@@ -135,14 +177,12 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
         matrix.push(...payload.values);
       }
 
-      const sheet = sheetFromMatrix(Array.from(matrix, (row) => row ?? []));
-      if (sheet.rows.length === 0) {
-        throw new Error("Esa pestaña no tiene filas de datos. Comprueba que la primera fila sean cabeceras.");
-      }
-      setData({ ...sheet, filename: `${title} · ${tab.title}`.slice(0, 250), preview: sheet.rows.slice(0, 8) });
-      setMapping(guessMapping(sheet.headers));
+      openSheets(
+        `${title} · ${tab.title}`,
+        [{ name: tab.title, matrix: Array.from(matrix, (row) => (row ?? []).map((cell) => String(cell ?? ""))) }],
+        "Esa pestaña no tiene filas de datos. Hace falta una fila con los nombres de las columnas y, debajo, los contactos.",
+      );
       setGoogle(null);
-      setStep("map");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se ha podido leer la hoja.");
     } finally {
@@ -184,13 +224,14 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
 
       const { IMPORT_CHUNK_ROWS } = await import("@/lib/spreadsheet");
 
-      for (let start = 0; start < data.rows.length; start += IMPORT_CHUNK_ROWS) {
+      const rows = table.rows;
+      for (let start = 0; start < rows.length; start += IMPORT_CHUNK_ROWS) {
         const response = await fetch("/api/import/run", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             filename: data.filename,
-            rows: data.rows.slice(start, start + IMPORT_CHUNK_ROWS),
+            rows: rows.slice(start, start + IMPORT_CHUNK_ROWS),
             mapping,
             listIds,
             updateExisting,
@@ -205,7 +246,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
         if (!response.ok) throw new Error(payload.error ?? "La importación ha fallado.");
 
         total = addResults(total, payload);
-        setProgress(Math.min(data.rows.length, start + IMPORT_CHUNK_ROWS));
+        setProgress(Math.min(rows.length, start + IMPORT_CHUNK_ROWS));
       }
 
       setResult(total);
@@ -224,7 +265,9 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
 
   function reset() {
     setStep("upload");
+    setRaw(null);
     setData(null);
+    setTable(EMPTY_TABLE);
     setMapping({});
     setResult(null);
     setError(null);
@@ -237,6 +280,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
   if (step === "upload") {
     return (
       <div className="space-y-4">
+        <Stepper current="upload" />
         <Card
           onDragOver={(event) => {
             event.preventDefault();
@@ -350,7 +394,9 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
         <Card className="p-5">
           <h3 className="text-sm font-medium">Cómo preparar el fichero</h3>
           <ul className="mt-3 space-y-2 text-sm text-ink-muted">
-            <li>• La primera fila debe contener los nombres de las columnas.</li>
+            <li>
+              • Hace falta una fila con los nombres de las columnas. Si no es la primera, podrás indicar cuál es.
+            </li>
             <li>
               • Hace falta una columna con el correo. Se reconocen automáticamente nombres como{" "}
               <code className="rounded bg-surface-3 px-1 font-mono text-xs">email</code>,{" "}
@@ -363,7 +409,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
               <code className="rounded bg-surface-3 px-1 font-mono text-xs">fecha del permiso</code>. Sin ellas se
               guarda, pero no recibe campañas.
             </li>
-            <li>• Del Excel se lee la primera hoja del libro; de una hoja de Google, la pestaña que elijas.</li>
+            <li>• Si el Excel o la hoja de Google tienen varias hojas, eliges cuál importar.</li>
             <li>
               • Cualquier columna extra (equipo, categoría, tier…) se guarda como campo personalizado y podrás usarla
               en tus correos como <code className="rounded bg-surface-3 px-1 font-mono text-xs">{"{{equipo}}"}</code>.
@@ -374,10 +420,64 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
     );
   }
 
-  // --- Paso 3: resultado ---
+  // --- Paso 2: hoja y fila de cabecera ---
+  if (step === "header" && raw) {
+    return (
+      <div className="space-y-4">
+        <Stepper current="header" />
+        <HeaderStep
+          filename={raw.filename}
+          sheets={raw.sheets}
+          sheetIndex={sheetIndex}
+          headerIndex={headerIndex}
+          error={error}
+          onSheet={(index) => {
+            setSheetIndex(index);
+            setHeaderIndex(raw.sheets[index].firstFilled);
+            setError(null);
+          }}
+          onHeader={(index) => {
+            setHeaderIndex(index);
+            setError(null);
+          }}
+          onBack={reset}
+          onContinue={confirmHeader}
+        />
+      </div>
+    );
+  }
+
+  // --- Paso 4: revisar ---
+  if (step === "review" && data) {
+    return (
+      <div className="space-y-4">
+        <Stepper current="review" />
+        <ReviewStep
+          filename={data.filename}
+          table={table}
+          headers={data.headers}
+          mapping={mapping}
+          consentSource={consentSource}
+          dateOrder={dateOrder}
+          busy={busy}
+          progress={progress}
+          error={error}
+          onChange={setTable}
+          onBack={() => {
+            setError(null);
+            setStep("map");
+          }}
+          onImport={runImport}
+        />
+      </div>
+    );
+  }
+
+  // --- Paso 5: resultado ---
   if (step === "done" && result) {
     return (
       <div className="space-y-4">
+        <Stepper current="done" />
         <Card>
           <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
             <div className="flex size-14 items-center justify-center rounded-full bg-success-soft">
@@ -431,7 +531,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
                   {result.errors.map((entry, index) => (
                     <tr key={index}>
                       <Td className="tabular-nums text-xs text-ink-faint">{entry.row}</Td>
-                      <Td className="font-mono text-xs">{entry.email || "—"}</Td>
+                      <Td className="font-mono text-xs">{entry.email || "(sin email)"}</Td>
                       <Td className="text-xs text-ink-muted">{entry.reason}</Td>
                     </tr>
                   ))}
@@ -456,13 +556,16 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
     );
   }
 
-  // --- Paso 2: mapeo ---
+  // --- Paso 3: columnas ---
+  const preview = table.rows.slice(0, 8);
+
   return (
     <div className="space-y-4">
+      <Stepper current="map" />
       <Card>
         <CardHeader
           title={`Asignar columnas · ${data?.filename}`}
-          description={`${formatNumber(data?.totalRows ?? 0)} filas detectadas. Revisa a qué campo va cada columna.`}
+          description={`${formatNumber(data?.totalRows ?? 0)} filas detectadas. Hemos propuesto un campo para cada columna: cámbialo si no es el suyo.`}
         />
 
         {data?.truncated ? (
@@ -483,7 +586,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
                 <div className="min-w-0 rounded-lg border border-line bg-surface-2 px-3 py-2">
                   <p className="truncate text-sm font-medium">{header}</p>
                   <p className="truncate text-xs text-ink-faint">
-                    {data.preview[0]?.[header] || <span className="italic">vacío</span>}
+                    {preview[0]?.[header] || <span className="italic">vacío</span>}
                   </p>
                 </div>
 
@@ -529,11 +632,11 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
               </tr>
             </thead>
             <tbody>
-              {data?.preview.map((row, index) => (
+              {preview.map((row, index) => (
                 <tr key={index}>
-                  {data.headers.map((header) => (
+                  {data?.headers.map((header) => (
                     <Td key={header} className="max-w-[220px] truncate text-xs">
-                      {row[header] || "—"}
+                      {row[header]}
                     </Td>
                   ))}
                 </tr>
@@ -649,17 +752,26 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" onClick={reset} disabled={busy}>
+        <Button variant="ghost" onClick={reset}>
           Cancelar
         </Button>
-        <Button onClick={runImport} disabled={busy || !emailColumn}>
-          {busy ? (
-            <>
-              <Spinner /> Importando {formatNumber(progress)} de {formatNumber(data?.rows.length ?? 0)}…
-            </>
-          ) : (
-            `Importar ${formatNumber(data?.rows.length ?? 0)} contactos`
-          )}
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setError(null);
+            setStep("header");
+          }}
+        >
+          Atrás
+        </Button>
+        <Button
+          disabled={!emailColumn}
+          onClick={() => {
+            setError(null);
+            setStep("review");
+          }}
+        >
+          Revisar {formatNumber(table.rows.length)} filas
         </Button>
       </div>
     </div>

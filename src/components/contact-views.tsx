@@ -3,9 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Button, Checkbox, Input } from "./ui";
+import { Button, Checkbox, Input, Select } from "./ui";
 import { cn } from "@/lib/utils";
-import { CONTACT_COLUMNS, type ContactColumn } from "@/lib/contact-view";
+import {
+  CONTACT_COLUMNS,
+  FILTER_FIELDS,
+  FILTER_OPS,
+  describeCondition,
+  encodeCondition,
+  type ContactColumn,
+  type ContactCondition,
+} from "@/lib/contact-view";
 
 export type SavedViewOption = { id: string; name: string; query: string };
 
@@ -151,5 +159,112 @@ export function ColumnPicker({
         ))}
       </div>
     </details>
+  );
+}
+
+/** Añadir condiciones a medida ("País contiene…", "Alta desde el…") y verlas como etiquetas. */
+export function FilterBuilder({
+  conditions,
+  onChange,
+}: {
+  conditions: ContactCondition[];
+  onChange: (next: ContactCondition[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [field, setField] = useState<string>(FILTER_FIELDS[0].key);
+  const [op, setOp] = useState<string>("contiene");
+  const [value, setValue] = useState("");
+
+  const definition = FILTER_FIELDS.find((candidate) => candidate.key === field)!;
+  const operators = FILTER_OPS[definition.kind];
+  const operator = operators.find((candidate) => candidate.key === op) ?? operators[0];
+
+  function add(event: React.FormEvent) {
+    event.preventDefault();
+    if (operator.value && !value.trim()) return;
+    onChange([...conditions, { field, op: operator.key, value: operator.value ? value.trim() : "" }]);
+    setValue("");
+    setOpen(false);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {conditions.map((condition, index) => (
+        <span
+          key={`${encodeCondition(condition)}-${index}`}
+          className="inline-flex h-8 items-center gap-1 rounded-lg border border-brand-soft bg-brand-tint pl-2.5 pr-1 text-xs text-ink"
+        >
+          {describeCondition(condition)}
+          <button
+            type="button"
+            aria-label={`Quitar el filtro ${describeCondition(condition)}`}
+            onClick={() => onChange(conditions.filter((_, position) => position !== index))}
+            className="rounded px-1 text-ink-muted hover:text-danger"
+          >
+            ×
+          </button>
+        </span>
+      ))}
+
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((current) => !current)}
+          aria-expanded={open}
+          className="inline-flex h-8 items-center rounded-lg border border-dashed border-line px-2.5 text-xs font-medium text-ink-muted hover:border-brand-soft hover:text-brand"
+        >
+          + Filtro
+        </button>
+        {open ? (
+          <form
+            onSubmit={add}
+            className="absolute left-0 z-20 mt-1.5 w-72 space-y-2 rounded-xl border border-line bg-canvas p-3 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
+          >
+            <Select
+              value={field}
+              aria-label="Dato"
+              onChange={(event) => {
+                const next = FILTER_FIELDS.find((candidate) => candidate.key === event.target.value)!;
+                setField(next.key);
+                setOp(FILTER_OPS[next.kind][0].key);
+                setValue("");
+              }}
+            >
+              {FILTER_FIELDS.map((candidate) => (
+                <option key={candidate.key} value={candidate.key}>
+                  {candidate.label}
+                </option>
+              ))}
+            </Select>
+            <Select value={operator.key} aria-label="Condición" onChange={(event) => setOp(event.target.value)}>
+              {operators.map((candidate) => (
+                <option key={candidate.key} value={candidate.key}>
+                  {candidate.label}
+                </option>
+              ))}
+            </Select>
+            {operator.value ? (
+              <Input
+                autoFocus
+                type={definition.kind === "date" ? "date" : "text"}
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                placeholder="Valor"
+                aria-label="Valor"
+                maxLength={120}
+              />
+            ) : null}
+            <div className="flex justify-end gap-2">
+              <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" size="sm" disabled={operator.value && !value.trim()}>
+                Añadir filtro
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
+    </div>
   );
 }

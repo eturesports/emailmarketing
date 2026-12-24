@@ -3,10 +3,10 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 import { ContactsTable, NewContactForm } from "@/components/contacts-table";
-import { contactWhere } from "@/lib/contact-filter";
+import { contactOrderBy, contactWhere } from "@/lib/contact-filter";
 import { hasConsent } from "@/lib/consent";
 import { formatNumber } from "@/lib/utils";
-import { parseColumns } from "@/lib/contact-view";
+import { parseColumns, parseConditions, parseSort } from "@/lib/contact-view";
 
 export const metadata: Metadata = { title: "Contactos" };
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ const PAGE_SIZE = 50;
 export default async function ContactsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; cols?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; cols?: string; sort?: string; dir?: string; f?: string | string[]; page?: string }>;
 }) {
   await requireUser();
 
@@ -28,14 +28,16 @@ export default async function ContactsPage({
   const consent = params.consent ?? "";
   const companyId = params.companyId ?? "";
   const columns = parseColumns(params.cols);
+  const sort = parseSort(params.sort, params.dir);
+  const conditions = parseConditions(params.f);
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
-  const where = contactWhere({ q, status, listId, verification, consent, companyId });
+  const where = contactWhere({ q, status, listId, verification, consent, companyId, f: params.f });
 
   const [contacts, total, lists, views, company] = await Promise.all([
     prisma.contact.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: contactOrderBy(sort),
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       include: { memberships: { include: { list: { select: { id: true, name: true, color: true } } } } },
@@ -50,7 +52,7 @@ export default async function ContactsPage({
     <>
       <PageHeader
         title="Contactos"
-        description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification || consent || companyId ? "que coinciden con el filtro" : "en la base de datos"}.`}
+        description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification || consent || companyId || conditions.length ? "que coinciden con el filtro" : "en la base de datos"}.`}
         action={<NewContactForm lists={lists} />}
       />
 
@@ -77,6 +79,8 @@ export default async function ContactsPage({
         lists={lists}
         filters={{ q, status, listId, verification, consent, companyId }}
         columns={columns}
+        sort={sort}
+        conditions={conditions}
         views={views}
         company={company}
         total={total}
