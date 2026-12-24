@@ -56,3 +56,13 @@ test("horario de Estados Unidos, con cambio de hora", () => {
   assert.equal(isWithinWindow(new Date("2026-12-26T16:00:00Z")), false, "sábado");
   assert.equal(nextWindowStart(new Date("2026-12-25T23:30:00Z")).toISOString(), "2026-12-28T15:00:00.000Z");
 });
+
+// --- Empresas y vistas -------------------------------------------------------
+
+test("vistas: las columnas van en el orden de la tabla y la vista no guarda la página", async () => {
+  const { parseColumns, cleanViewQuery, DEFAULT_COLUMNS } = await import("../src/lib/contact-view");
+  assert.deepEqual(parseColumns("pais,empresa,inventada"), ["empresa", "pais"]);
+  assert.deepEqual(parseColumns("inventada"), DEFAULT_COLUMNS);
+  assert.deepEqual(parseColumns(undefined), DEFAULT_COLUMNS);
+  assert.equal(cleanViewQuery("page=3&status=SUBSCRIBED&otra=1&cols=pais"), "status=SUBSCRIBED&cols=pais");
+});

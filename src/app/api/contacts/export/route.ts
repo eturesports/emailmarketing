@@ -18,9 +18,10 @@ export async function GET(request: NextRequest) {
   const listId = params.get("listId") ?? "";
   const verification = params.get("verification") ?? "";
   const consent = params.get("consent") ?? "";
+  const companyId = params.get("companyId") ?? "";
 
   const contacts = await prisma.contact.findMany({
-    where: contactWhere({ q: query, status, listId, verification, consent }),
+    where: contactWhere({ q: query, status, listId, verification, consent, companyId }),
     orderBy: { createdAt: "desc" },
   });
 

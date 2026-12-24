@@ -7,6 +7,7 @@ import { isValidEmail, normalizeEmail } from "@/lib/utils";
 import { CONTACT_STATUS } from "@/lib/constants";
 import { deleteContacts, isRetired, suppress, suppressionFor } from "@/lib/suppression";
 import { parseConsentDate } from "@/lib/consent";
+import { syncCompanies } from "@/lib/company";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +91,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
           : {}),
       },
     });
+
+    if (fields.company !== undefined) await syncCompanies([id]);
 
     if (listIds) {
       await prisma.listMembership.deleteMany({ where: { contactId: id } });

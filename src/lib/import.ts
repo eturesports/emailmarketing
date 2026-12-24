@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { syncCompanies } from "./company";
 import { CONTACT_STATUS } from "./constants";
 import { hasConsent, parseConsentDate, type DateOrder } from "./consent";
 import { isRetired, retiredFields, suppressionFor } from "./suppression";
@@ -182,6 +183,9 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
     if (check?.verification === VERIFICATION.INVALID) verifiedInvalid += 1;
     if (check?.verification === VERIFICATION.RISKY) verifiedRisky += 1;
   }
+
+  // Las empresas nuevas del fichero pasan a tener ficha, y sus contactos quedan enlazados.
+  await syncCompanies();
 
   const counts = { totalRows: rows.length, imported, updated, skipped, invalid };
   const job = options.jobId

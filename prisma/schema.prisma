@@ -44,6 +44,9 @@ model User {
   imports   ImportJob[]
   senders   Sender[]
 
+  notes Note[]
+  views SavedView[]
+
   @@index([email])
 }
 
@@ -144,13 +147,71 @@ model Contact {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// La empresa a la que pertenece. `company` sigue guardando el nombre tal
+  /// cual (lo usan las plantillas y la importación); `syncCompanies` mantiene
+  /// los dos de acuerdo (ver lib/company.ts).
+  companyId  String?
+  companyRef Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
   memberships ListMembership[]
   recipients  Recipient[]
   events      Event[]
+  noteItems   Note[]
 
+  @@index([companyId])
   @@index([status])
   @@index([verification])
   @@index([createdAt])
+}
+
+/// Una empresa, universidad o club: agrupa a sus contactos.
+model Company {
+  id      String  @id @default(cuid())
+  name    String
+  /// El nombre en minúsculas y sin espacios sobrantes: «Example College» y
+  /// «example college » son la misma empresa.
+  nameKey String  @unique
+  website String?
+  country String?
+  about   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  contacts Contact[]
+  notes    Note[]
+}
+
+/// Una nota del equipo en la ficha de un contacto o de una empresa.
+model Note {
+  id   String @id @default(cuid())
+  body String
+
+  contactId String?
+  companyId String?
+  authorId  String?
+
+  createdAt DateTime @default(now())
+
+  contact Contact? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  author  User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([contactId, createdAt])
+  @@index([companyId, createdAt])
+}
+
+/// Una vista guardada de la tabla de contactos: sus filtros y sus columnas.
+/// Es de todo el equipo.
+model SavedView {
+  id          String  @id @default(cuid())
+  name        String
+  /// Los parámetros de la tabla tal cual van en la dirección: "status=SUBSCRIBED&cols=empresa,pais".
+  query       String
+  createdById String?
+  createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
 }
 
 model ContactList {

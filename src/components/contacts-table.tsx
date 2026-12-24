@@ -12,6 +12,8 @@ import {
   type Verification,
 } from "@/lib/constants";
 import { cn, formatDate } from "@/lib/utils";
+import { DEFAULT_COLUMNS, cleanViewQuery, parseColumns, type ContactColumn } from "@/lib/contact-view";
+import { ColumnPicker, ContactViews, type SavedViewOption } from "./contact-views";
 
 export type ContactRow = {
   id: string;
@@ -19,6 +21,12 @@ export type ContactRow = {
   firstName: string | null;
   lastName: string | null;
   company: string | null;
+  companyId: string | null;
+  jobTitle: string | null;
+  phone: string | null;
+  country: string | null;
+  consentSource: string | null;
+  lastSentAt: string | null;
   status: string;
   hasConsent: boolean;
   verification: string;
@@ -33,13 +41,21 @@ export function ContactsTable({
   contacts,
   lists,
   filters,
+  columns,
+  views,
+  company,
   total,
   page,
   pageSize,
 }: {
   contacts: ContactRow[];
   lists: ListOption[];
-  filters: { q: string; status: string; listId: string; verification: string; consent: string };
+  filters: { q: string; status: string; listId: string; verification: string; consent: string; companyId: string };
+  /** Las columnas que se enseñan, además del contacto. */
+  columns: ContactColumn[];
+  views: SavedViewOption[];
+  /** La empresa por la que se filtra, si se filtra por una. */
+  company: { id: string; name: string } | null;
   total: number;
   page: number;
   pageSize: number;
@@ -57,28 +73,31 @@ export function ContactsTable({
   const allSelected = contacts.length > 0 && contacts.every((contact) => selected.has(contact.id));
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  const queryString = useMemo(() => {
-    const params = new URLSearchParams();
-    if (filters.q) params.set("q", filters.q);
-    if (filters.status) params.set("status", filters.status);
-    if (filters.listId) params.set("listId", filters.listId);
-    if (filters.verification) params.set("verification", filters.verification);
-    if (filters.consent) params.set("consent", filters.consent);
-    return params.toString();
-  }, [filters]);
+  const show = (key: ContactColumn) => columns.includes(key);
 
-  function applyFilters(next: Partial<typeof filters> & { page?: number }) {
+  /** La dirección de la tabla con estos filtros y columnas. */
+  function paramsFor(merged: typeof filters, cols: ContactColumn[], toPage = 1): URLSearchParams {
     const params = new URLSearchParams();
-    const merged = { ...filters, ...next };
-
     if (merged.q) params.set("q", merged.q);
     if (merged.status) params.set("status", merged.status);
     if (merged.listId) params.set("listId", merged.listId);
     if (merged.verification) params.set("verification", merged.verification);
     if (merged.consent) params.set("consent", merged.consent);
-    if (next.page && next.page > 1) params.set("page", String(next.page));
+    if (merged.companyId) params.set("companyId", merged.companyId);
+    if (cols.join() !== DEFAULT_COLUMNS.join()) params.set("cols", parseColumns(cols.join()).join(","));
+    if (toPage > 1) params.set("page", String(toPage));
+    return params;
+  }
 
+  const queryString = useMemo(() => cleanViewQuery(paramsFor(filters, columns).toString()), [filters, columns]);
+
+  function go(params: URLSearchParams) {
     startTransition(() => router.push(`/contactos${params.toString() ? `?${params}` : ""}`));
+  }
+
+  function applyFilters(next: Partial<typeof filters> & { page?: number }) {
+    const { page: toPage, ...rest } = next;
+    go(paramsFor({ ...filters, ...rest }, columns, toPage));
   }
 
   function toggleAll() {
@@ -146,6 +165,8 @@ export function ContactsTable({
 
   return (
     <div className="space-y-4">
+      <ContactViews views={views} currentQuery={queryString} />
+
       <Card className="p-3">
         <div className="flex flex-wrap items-center gap-2">
           <form
@@ -227,7 +248,21 @@ export function ContactsTable({
           >
             Exportar CSV
           </a>
+
+          <ColumnPicker columns={columns} onChange={(next) => go(paramsFor(filters, next))} />
         </div>
+
+        {company ? (
+          <p className="mt-2 flex items-center gap-2 px-1 text-xs text-ink-muted">
+            Sólo contactos de
+            <Link href={`/empresas/${company.id}`} className="font-medium text-ink hover:text-brand">
+              {company.name}
+            </Link>
+            <button type="button" onClick={() => applyFilters({ companyId: "" })} className="text-brand hover:underline">
+              Quitar
+            </button>
+          </p>
+        ) : null}
       </Card>
 
       {selected.size > 0 ? (
@@ -315,11 +350,16 @@ export function ContactsTable({
                     />
                   </Th>
                   <Th>Contacto</Th>
-                  <Th>Empresa</Th>
-                  <Th>Listas</Th>
-                  <Th>Estado</Th>
-                  <Th>Dirección</Th>
-                  <Th>Alta</Th>
+                  {show("empresa") ? <Th>Empresa</Th> : null}
+                  {show("cargo") ? <Th>Cargo</Th> : null}
+                  {show("telefono") ? <Th>Teléfono</Th> : null}
+                  {show("pais") ? <Th>País</Th> : null}
+                  {show("listas") ? <Th>Listas</Th> : null}
+                  {show("estado") ? <Th>Estado</Th> : null}
+                  {show("direccion") ? <Th>Dirección</Th> : null}
+                  {show("permiso") ? <Th>Origen del permiso</Th> : null}
+                  {show("ultimo") ? <Th>Último envío</Th> : null}
+                  {show("alta") ? <Th>Alta</Th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -346,67 +386,94 @@ export function ContactsTable({
                           ) : null}
                         </Link>
                       </Td>
-                      <Td className="text-sm text-ink-muted">{contact.company ?? "—"}</Td>
-                      <Td>
-                        <div className="flex flex-wrap gap-1">
-                          {contact.lists.length === 0 ? (
+                      {show("empresa") ? (
+                        <Td className="text-sm text-ink-muted">
+                          {contact.companyId ? (
+                            <Link href={`/empresas/${contact.companyId}`} className="hover:text-brand">
+                              {contact.company}
+                            </Link>
+                          ) : (
+                            (contact.company ?? "—")
+                          )}
+                        </Td>
+                      ) : null}
+                      {show("cargo") ? <Td className="text-sm text-ink-muted">{contact.jobTitle ?? "—"}</Td> : null}
+                      {show("telefono") ? <Td className="text-sm text-ink-muted">{contact.phone ?? "—"}</Td> : null}
+                      {show("pais") ? <Td className="text-sm text-ink-muted">{contact.country ?? "—"}</Td> : null}
+                      {show("listas") ? (
+                        <Td>
+                          <div className="flex flex-wrap gap-1">
+                            {contact.lists.length === 0 ? (
+                              <span className="text-xs text-ink-faint">—</span>
+                            ) : (
+                              contact.lists.slice(0, 3).map((list) => (
+                                <span
+                                  key={list.id}
+                                  className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-ink-muted"
+                                >
+                                  <span className="size-1.5 rounded-full" style={{ backgroundColor: list.color }} />
+                                  {list.name}
+                                </span>
+                              ))
+                            )}
+                            {contact.lists.length > 3 ? (
+                              <span className="text-xs text-ink-faint">+{contact.lists.length - 3}</span>
+                            ) : null}
+                          </div>
+                        </Td>
+                      ) : null}
+                      {show("estado") ? (
+                        <Td>
+                          <Badge
+                            tone={
+                              contact.status === "SUBSCRIBED"
+                                ? "success"
+                                : contact.status === "BOUNCED"
+                                  ? "warning"
+                                  : contact.status === "COMPLAINED"
+                                    ? "danger"
+                                    : "neutral"
+                            }
+                          >
+                            {CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status}
+                          </Badge>
+                          {contact.hasConsent ? null : (
+                            <span className="ml-1" title="Falta el origen o la fecha del permiso: no recibe campañas.">
+                              <Badge tone="warning">Sin permiso</Badge>
+                            </span>
+                          )}
+                        </Td>
+                      ) : null}
+                      {show("direccion") ? (
+                        <Td>
+                          {contact.verification === "UNKNOWN" ? (
                             <span className="text-xs text-ink-faint">—</span>
                           ) : (
-                            contact.lists.slice(0, 3).map((list) => (
-                              <span
-                                key={list.id}
-                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-ink-muted"
+                            <span title={contact.verificationReason ?? undefined}>
+                              <Badge
+                                tone={
+                                  contact.verification === "VALID"
+                                    ? "success"
+                                    : contact.verification === "RISKY"
+                                      ? "warning"
+                                      : "danger"
+                                }
                               >
-                                <span className="size-1.5 rounded-full" style={{ backgroundColor: list.color }} />
-                                {list.name}
-                              </span>
-                            ))
+                                {VERIFICATION_LABELS[contact.verification as Verification] ?? contact.verification}
+                              </Badge>
+                            </span>
                           )}
-                          {contact.lists.length > 3 ? (
-                            <span className="text-xs text-ink-faint">+{contact.lists.length - 3}</span>
-                          ) : null}
-                        </div>
-                      </Td>
-                      <Td>
-                        <Badge
-                          tone={
-                            contact.status === "SUBSCRIBED"
-                              ? "success"
-                              : contact.status === "BOUNCED"
-                                ? "warning"
-                                : contact.status === "COMPLAINED"
-                                  ? "danger"
-                                  : "neutral"
-                          }
-                        >
-                          {CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status}
-                        </Badge>
-                        {contact.hasConsent ? null : (
-                          <span className="ml-1" title="Falta el origen o la fecha del permiso: no recibe campañas.">
-                            <Badge tone="warning">Sin permiso</Badge>
-                          </span>
-                        )}
-                      </Td>
-                      <Td>
-                        {contact.verification === "UNKNOWN" ? (
-                          <span className="text-xs text-ink-faint">—</span>
-                        ) : (
-                          <span title={contact.verificationReason ?? undefined}>
-                            <Badge
-                              tone={
-                                contact.verification === "VALID"
-                                  ? "success"
-                                  : contact.verification === "RISKY"
-                                    ? "warning"
-                                    : "danger"
-                              }
-                            >
-                              {VERIFICATION_LABELS[contact.verification as Verification] ?? contact.verification}
-                            </Badge>
-                          </span>
-                        )}
-                      </Td>
-                      <Td className="text-xs text-ink-faint">{formatDate(contact.createdAt)}</Td>
+                        </Td>
+                      ) : null}
+                      {show("permiso") ? (
+                        <Td className="text-xs text-ink-muted">{contact.consentSource ?? "—"}</Td>
+                      ) : null}
+                      {show("ultimo") ? (
+                        <Td className="text-xs text-ink-faint">
+                          {contact.lastSentAt ? formatDate(contact.lastSentAt) : "—"}
+                        </Td>
+                      ) : null}
+                      {show("alta") ? <Td className="text-xs text-ink-faint">{formatDate(contact.createdAt)}</Td> : null}
                     </tr>
                   );
                 })}

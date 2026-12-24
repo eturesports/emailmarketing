@@ -44,6 +44,12 @@ export const IconUsers = (props: IconProps) => (
   </Icon>
 );
 
+export const IconBuilding = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2.5 21h19M8 8h3M8 12h3M8 16h3" />
+  </Icon>
+);
+
 export const IconList = (props: IconProps) => (
   <Icon {...props}>
     <path d="M8 6h13M8 12h13M8 18h13" />

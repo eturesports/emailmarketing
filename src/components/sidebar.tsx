@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Wordmark } from "./logo";
 import {
+  IconBuilding,
   IconDashboard,
   IconList,
   IconLogout,
@@ -21,6 +22,7 @@ const NAV = [
   { href: "/panel", label: "Resumen", icon: IconDashboard },
   { href: "/campanas", label: "Campañas", icon: IconMail },
   { href: "/contactos", label: "Contactos", icon: IconUsers },
+  { href: "/empresas", label: "Empresas", icon: IconBuilding },
   { href: "/listas", label: "Listas", icon: IconList },
   { href: "/plantillas", label: "Plantillas", icon: IconTemplate },
   { href: "/remitentes", label: "Remitentes", icon: IconSend },

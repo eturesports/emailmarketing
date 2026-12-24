@@ -178,7 +178,7 @@ export function ContactEditor({
             </div>
             <div className="sm:col-span-2">
               <label className="label" htmlFor="notes">
-                Notas internas
+                Observaciones
               </label>
               <textarea
                 id="notes"

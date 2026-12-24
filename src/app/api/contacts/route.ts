@@ -8,6 +8,7 @@ import { CONTACT_STATUS } from "@/lib/constants";
 import { contactWhere } from "@/lib/contact-filter";
 import { retiredFields, suppressionFor } from "@/lib/suppression";
 import { parseConsentDate } from "@/lib/consent";
+import { syncCompanies } from "@/lib/company";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +77,8 @@ export async function POST(request: NextRequest) {
         customFields: JSON.stringify(customFields ?? {}),
       },
     });
+
+    await syncCompanies([contact.id]);
 
     if (listIds.length > 0) {
       await prisma.listMembership.createMany({

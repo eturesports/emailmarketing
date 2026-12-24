@@ -6,6 +6,7 @@ import { guessMapping, parseSpreadsheet } from "../src/lib/spreadsheet";
 
 import { runImport, buildSampleCsv } from "../src/lib/import";
 import { deleteContacts } from "../src/lib/suppression";
+import { syncCompanies } from "../src/lib/company";
 import { resubscribeByToken, unsubscribeByToken } from "../src/lib/unsubscribe";
 
 beforeEach(reset);
@@ -103,4 +104,34 @@ test("borrar y reimportar no resucita a quien se dio de baja", async () => {
   });
   const rows = await prisma.contact.findMany({ orderBy: { email: "asc" }, select: { email: true, status: true } });
   assert.deepEqual(rows.map((row) => row.status), ["BOUNCED", "COMPLAINED", "UNSUBSCRIBED", "SUBSCRIBED"]);
+});
+
+test("empresas: la ficha se crea sola, sin duplicar por mayúsculas, y se desenlaza al vaciar", async () => {
+  const [a, b, c] = await Promise.all(
+    [
+      { email: "a@x.test", company: "Example College" },
+      { email: "b@x.test", company: " example college " },
+      { email: "c@x.test", company: null },
+    ].map((data) => prisma.contact.create({ data })),
+  );
+
+  await syncCompanies();
+  await syncCompanies();
+
+  const companies = await prisma.company.findMany();
+  assert.equal(companies.length, 1);
+  const linked = async (id: string) => (await prisma.contact.findUniqueOrThrow({ where: { id } })).companyId;
+  assert.equal(await linked(a.id), companies[0].id);
+  assert.equal(await linked(b.id), companies[0].id);
+  assert.equal(await linked(c.id), null);
+
+  // Cambiar de empresa a un contacto sólo mira a ese contacto.
+  await prisma.contact.update({ where: { id: a.id }, data: { company: "Otro Club" } });
+  await prisma.contact.update({ where: { id: b.id }, data: { company: "" } });
+  await syncCompanies([a.id]);
+  assert.equal(await prisma.company.count(), 2);
+  assert.notEqual(await linked(a.id), companies[0].id);
+  assert.equal(await linked(b.id), companies[0].id);
+  await syncCompanies([b.id]);
+  assert.equal(await linked(b.id), null);
 });

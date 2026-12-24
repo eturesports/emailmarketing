@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
+import { NotesPanel } from "@/components/notes-panel";
 import { ContactEditor } from "@/components/contact-editor";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { IconChevronLeft } from "@/components/icons";
@@ -23,7 +24,7 @@ const EVENT_LABELS: Record<string, { label: string; tone: "neutral" | "success" 
 };
 
 export default async function ContactDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
 
   const [contact, lists] = await Promise.all([
@@ -31,6 +32,7 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
       where: { id },
       include: {
         memberships: true,
+        noteItems: { orderBy: { createdAt: "desc" }, include: { author: { select: { name: true, email: true } } } },
         events: {
           orderBy: { createdAt: "desc" },
           take: 40,
@@ -55,7 +57,17 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
         Volver a contactos
       </Link>
 
-      <PageHeader title={name} description={contact.email} />
+      <PageHeader
+        title={name}
+        description={contact.email}
+        action={
+          contact.companyId ? (
+            <Link href={`/empresas/${contact.companyId}`} className="text-sm text-brand hover:underline">
+              Ver la ficha de {contact.company}
+            </Link>
+          ) : null
+        }
+      />
 
       <ContactEditor
         contact={{
@@ -77,7 +89,18 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
         lists={lists}
       />
 
-      <div className="mt-4">
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <NotesPanel
+          target={{ contactId: contact.id }}
+          canDeleteAny={isAdmin(user)}
+          notes={contact.noteItems.map((note) => ({
+            id: note.id,
+            body: note.body,
+            author: note.author?.name ?? note.author?.email ?? null,
+            createdAt: note.createdAt.toISOString(),
+            mine: note.authorId === user.id,
+          }))}
+        />
         <Card>
           <CardHeader
             title="Actividad"
