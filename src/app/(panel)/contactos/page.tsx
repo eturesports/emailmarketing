@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 import { ContactTabs } from "@/components/contact-tabs";
+import { ContactActions } from "@/components/contact-actions";
 import { ContactsTable, NewContactForm } from "@/components/contacts-table";
 import { contactOrderBy, contactWhere } from "@/lib/contact-filter";
 import { hasConsent } from "@/lib/consent";
@@ -19,7 +20,7 @@ export default async function ContactsPage({
 }: {
   searchParams: Promise<{ q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; cols?: string; sort?: string; dir?: string; f?: string | string[]; page?: string }>;
 }) {
-  await requireUser();
+  const user = await requireUser();
 
   const params = await searchParams;
   const q = params.q?.trim() ?? "";
@@ -54,9 +55,14 @@ export default async function ContactsPage({
       <PageHeader
         title="Contactos"
         description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification || consent || companyId || conditions.length ? "que coinciden con el filtro" : "en la base de datos"}.`}
-        action={<NewContactForm lists={lists} />}
+        action={
+          <div className="flex flex-wrap items-start gap-2">
+            <NewContactForm lists={lists} />
+            <ContactActions canDelete={isAdmin(user)} />
+          </div>
+        }
       />
-      <ContactTabs current={status === "UNSUBSCRIBED" ? "bajas" : "todos"} />
+      <ContactTabs current="todos" />
 
       <ContactsTable
         contacts={contacts.map((contact) => ({

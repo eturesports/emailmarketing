@@ -8,6 +8,9 @@ import { Resolver } from "node:dns/promises";
  * eso sólo lo sabe quien lo recibe.
  */
 
+import { isValidEmail } from "./utils";
+import { isDisposableDomain, suggestDomain } from "./verify";
+
 export type CheckState = "ok" | "warn" | "fail" | "unknown";
 export type Check = { id: string; label: string; state: CheckState; detail: string };
 
@@ -89,6 +92,16 @@ export function diagnose(email: string, facts: DnsFacts): Check[] {
   if (domain.length > 22) add("length", "El dominio es algo largo", "warn", `${domain} tiene ${domain.length} caracteres. No bloquea nada, pero los dominios cortos inspiran más confianza.`);
   else add("length", "Longitud del dominio correcta", "ok", `${domain.length} caracteres.`);
 
+  if (isValidEmail(email)) add("format", "La dirección está bien escrita", "ok", email);
+  else add("format", "La dirección no está bien escrita", "fail", `«${email}» no tiene forma de dirección de correo.`);
+
+  if (isDisposableDomain(domain)) add("disposable", "Dominio de buzones temporales", "fail", "Es un servicio de correo de usar y tirar. Ningún proveedor serio acepta campañas enviadas desde ahí.");
+  else add("disposable", "No es un buzón temporal", "ok", domain);
+
+  const lookalike = suggestDomain(domain);
+  if (lookalike) add("typo", "El dominio parece una errata", "warn", `${domain} se parece mucho a ${lookalike}. Si es una errata, corrígela; si no, algunos filtros lo tratarán como una imitación.`);
+  else add("typo", "El dominio no imita a otro conocido", "ok", domain);
+
   const tld = domain.split(".").pop() ?? "";
   if (STANDARD_TLDS.has(tld)) add("tld", "Extensión de dominio habitual", "ok", `.${tld}`);
   else add("tld", "Extensión de dominio poco habitual", "warn", `.${tld} se asocia más al spam que .com u otras extensiones conocidas.`);
@@ -105,7 +118,7 @@ export type OwnMetrics = { sent: number; bounced: number; complained: number };
  * dan Gmail o Outlook, que no la publican.
  */
 export function deliverabilityScore(checks: Check[], metrics?: OwnMetrics): number {
-  const weights: Record<string, number> = { spf: 22, dkim: 22, dmarc: 18, blocklist: 30, free: 30, mx: 4, bimi: 2, role: 4, length: 2, tld: 4 };
+  const weights: Record<string, number> = { spf: 22, dkim: 22, dmarc: 18, blocklist: 30, free: 30, mx: 4, bimi: 2, role: 4, length: 2, tld: 4, format: 30, disposable: 30 };
   let score = 100;
   for (const check of checks) {
     const weight = weights[check.id] ?? 3;

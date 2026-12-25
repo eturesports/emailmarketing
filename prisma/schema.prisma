@@ -100,6 +100,7 @@ model Sender {
 
   @@index([transport])
   @@index([userId])
+  scores SenderScore[]
 }
 
 // ---------------------------------------------------------------------------
@@ -605,4 +606,16 @@ model Setting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+/// Puntuación de entrega de un remitente en un día, para ver cómo evoluciona.
+model SenderScore {
+  senderId String
+  /// Día en UTC, AAAA-MM-DD.
+  day      String
+  score    Int
+
+  sender Sender @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@id([senderId, day])
 }

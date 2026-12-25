@@ -407,3 +407,82 @@ html {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* ---------------------------------------------------------------------------
+   Caja donde se escribe el correo. Se ve como lo verá quien lo reciba: letra
+   de correo, no la del panel, y con las listas y títulos que el panel quita.
+   --------------------------------------------------------------------------- */
+.mail-body {
+  min-height: 340px;
+  padding: 1rem 1.25rem 1.5rem;
+  outline: none;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #1d1d1f;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 640px) {
+  .mail-body {
+    padding-inline: 1.5rem;
+  }
+}
+.mail-body:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-ink-faint);
+  pointer-events: none;
+}
+.mail-body p,
+.mail-body div {
+  margin: 0;
+}
+.mail-body ul,
+.mail-body ol {
+  margin: 0.5em 0;
+  padding-left: 1.6em;
+}
+.mail-body ul {
+  list-style: disc;
+}
+.mail-body ol {
+  list-style: decimal;
+}
+.mail-body a {
+  color: #1a56b3;
+  text-decoration: underline;
+}
+.mail-body h1,
+.mail-body h2,
+.mail-body h3 {
+  margin: 0.6em 0 0.3em;
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-transform: none;
+}
+.mail-body h1 {
+  font-size: 1.6em;
+}
+.mail-body h2 {
+  font-size: 1.35em;
+}
+.mail-body h3 {
+  font-size: 1.15em;
+}
+.mail-body img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+}
+.mail-body blockquote {
+  margin: 0.5em 0;
+  padding-left: 0.9em;
+  border-left: 3px solid var(--color-line);
+  color: #6e6e73;
+}
+@media (pointer: coarse) {
+  .mail-body {
+    font-size: 16px;
+  }
+}

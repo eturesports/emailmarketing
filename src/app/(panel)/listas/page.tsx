@@ -19,7 +19,7 @@ export default async function ListsPage() {
   return (
     <>
       <PageHeader
-        title="Listas"
+        title="Contactos"
         description="Agrupa contactos para segmentar tus campañas: prensa, patrocinadores, comunidad…"
       />
       <ContactTabs current="listas" />

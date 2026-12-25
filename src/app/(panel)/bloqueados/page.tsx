@@ -28,7 +28,7 @@ export default async function BlockedPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader
-        title="Bloqueados"
+        title="Contactos"
         description="Direcciones que no reciben nada, pase lo que pase: bajas, rebotes, quejas y las que añadas a mano."
       />
       <ContactTabs current="bloqueados" />

@@ -1,14 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, CardHeader, Checkbox, Input, Select, Spinner } from "./ui";
-import { IconEye, IconSend, IconTrash } from "./icons";
+import { Alert, Button, Card, Input, PageHeader, Select, Spinner, StatusBadge } from "./ui";
+import { IconCalendar, IconCheck, IconChevronDown, IconClose, IconDots, IconPlus, IconSend, IconSliders } from "./icons";
 import { MERGE_FIELDS } from "@/lib/constants";
 import { SequenceEditor, type SequenceStepView } from "./sequence-editor";
 import { formatNumber } from "@/lib/utils";
-import type { Autopilot } from "@/lib/autopilot";
+import { AUTOPILOT_DAYS, type Autopilot } from "@/lib/autopilot";
 import { AutopilotEditor } from "./autopilot-editor";
+import { Modal, Switch } from "./modal";
+import { RichEditor } from "./rich-editor";
+import { RecipientsDialog } from "./recipients-dialog";
 
 export type EditableCampaign = {
   id: string;
@@ -48,7 +52,25 @@ export type SenderOption = {
   reason: string | null;
 };
 
-type Tab = "contenido" | "destinatarios" | "secuencia" | "remitentes" | "ajustes";
+const RATES = [
+  { value: 60, label: "Lento: 60 correos por hora" },
+  { value: 150, label: "Moderado: 150 correos por hora" },
+  { value: 300, label: "Normal: 300 correos por hora" },
+  { value: 600, label: "Rápido: 600 correos por hora" },
+  { value: 1200, label: "Muy rápido: 1.200 correos por hora" },
+  { value: 2500, label: "Intensivo: 2.500 correos por hora" },
+  { value: 5000, label: "Masivo: 5.000 correos por hora" },
+];
+
+type Schedule = Pick<EditableCampaign, "businessHoursOnly" | "autopilot" | "sendRatePerHour">;
+
+/** Una línea que resume cuándo sale la campaña. */
+function scheduleSummary({ businessHoursOnly, autopilot }: Schedule): string {
+  if (!autopilot) return businessHoursOnly ? "Lunes a viernes, de 10:00 a 18:00 de Nueva York" : "A cualquier hora, todos los días";
+  const days = AUTOPILOT_DAYS.filter((_, index) => autopilot.days[index]?.on).length;
+  const cap = autopilot.maxPerDay ? `, hasta ${formatNumber(autopilot.maxPerDay)} al día` : "";
+  return `A medida: ${days} ${days === 1 ? "día" : "días"} por semana${cap}`;
+}
 
 export function CampaignEditor({
   campaign: initial,
@@ -58,6 +80,9 @@ export function CampaignEditor({
   steps,
   customFieldKeys,
   senderEmail,
+  statusLabel,
+  description,
+  signature,
 }: {
   campaign: EditableCampaign;
   lists: ListOption[];
@@ -66,12 +91,23 @@ export function CampaignEditor({
   steps: SequenceStepView[];
   customFieldKeys: string[];
   senderEmail: string;
+  statusLabel: string;
+  description: string;
+  /** Firma guardada por quien está editando. */
+  signature: string | null;
 }) {
   const router = useRouter();
-  const htmlRef = useRef<HTMLTextAreaElement>(null);
-
   const [campaign, setCampaign] = useState(initial);
-  const [tab, setTab] = useState<Tab>("contenido");
+  const [showRecipients, setShowRecipients] = useState(false);
+  const [showSenders, setShowSenders] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [showFields, setShowFields] = useState(false);
+  const [showSchedule, setShowSchedule] = useState(initial.status === "SCHEDULED");
+  const [showSequence, setShowSequence] = useState(steps.length > 0);
+  /** Copia de trabajo del horario mientras su ventana está abierta. */
+  const [scheduleDraft, setScheduleDraft] = useState<Schedule | null>(null);
+  const sendersBox = useRef<HTMLDivElement>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -149,25 +185,26 @@ export function CampaignEditor({
     );
   }
 
-  /** Inserta una etiqueta de combinación donde esté el cursor del editor. */
-  function insertTag(tag: string) {
-    const textarea = htmlRef.current;
-    if (!textarea) return;
-
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const snippet = `{{${tag}}}`;
-    const next = campaign.html.slice(0, start) + snippet + campaign.html.slice(end);
-
-    update("html", next);
-
-    // Devolver el foco y dejar el cursor tras la etiqueta permite seguir
-    // escribiendo sin tocar el ratón.
-    requestAnimationFrame(() => {
-      textarea.focus();
-      textarea.setSelectionRange(start + snippet.length, start + snippet.length);
-    });
-  }
+  // Los desplegables se cierran al pulsar fuera o con Escape.
+  useEffect(() => {
+    if (!showSenders && !showMenu) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+      } else {
+        const target = event.target as Node;
+        if (sendersBox.current?.contains(target) || menuBox.current?.contains(target)) return;
+      }
+      setShowSenders(false);
+      setShowMenu(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [showSenders, showMenu]);
 
   async function save(silent = false): Promise<boolean> {
     setSaving(true);
@@ -253,565 +290,517 @@ export function CampaignEditor({
   const canSend = campaign.subject.trim() && campaign.html.trim() && campaign.listIds.length + campaign.viewIds.length > 0;
   const isScheduled = initial.status === "SCHEDULED";
 
+  const tracking = campaign.trackOpens || campaign.trackClicks;
+  const chosenLists = lists.filter((list) => campaign.listIds.includes(list.id));
+  const chosenViews = views.filter((view) => campaign.viewIds.includes(view.id));
+  const mergeFields = [
+    ...MERGE_FIELDS.map((field) => ({ key: field.key as string, label: field.label as string })),
+    ...customFieldKeys.map((key) => ({ key, label: key })),
+  ];
+  const fromLabel = (sender: SenderOption) => `${campaign.fromName || sender.name || sender.email} <${sender.email}>`;
+
+  function send() {
+    if (confirm(`Se enviará a unos ${formatNumber(reach)} contactos reales. ¿Continuar?`)) act("send");
+  }
+
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <div className="min-w-0 space-y-4 lg:col-span-2">
-        <nav className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1" role="tablist">
-          {(["contenido", "destinatarios", "secuencia", "remitentes", "ajustes"] as Tab[]).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={tab === value}
-              onClick={(event) => {
-                setTab(value);
-                // En el móvil las cinco pestañas no caben: la elegida se centra.
-                event.currentTarget.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
-              }}
-              className={`tap flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm capitalize transition-colors ${
-                tab === value
-                  ? "bg-surface-3 font-medium text-ink"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              {value}
-            </button>
-          ))}
-        </nav>
+    <>
+      <PageHeader
+        title={campaign.name.trim() || "Campaña sin nombre"}
+        description={description}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={initial.status} kind="campaign" label={statusLabel} />
+            <Button type="button" variant="secondary" onClick={() => setShowPreview(true)}>
+              Ver vista previa
+            </Button>
+            <Button type="button" disabled={!canSend || busy === "send"} onClick={send}>
+              {busy === "send" ? <Spinner /> : <IconSend size={16} />}
+              Enviar correos
+            </Button>
+          </div>
+        }
+      />
 
-        {tab === "contenido" ? (
-          <Card>
-            <CardHeader
-              title="Contenido del correo"
-              action={
-                <Button type="button" size="sm" variant="ghost" onClick={() => setShowPreview((value) => !value)}>
-                  <IconEye size={15} />
-                  {showPreview ? "Editar" : "Previsualizar"}
-                </Button>
-              }
-            />
-
-            <div className="space-y-4 p-5">
-              <div>
-                <label className="label" htmlFor="name">
-                  Nombre interno
-                </label>
-                <Input id="name" value={campaign.name} onChange={(event) => update("name", event.target.value)} />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0">
+          <Card className="overflow-visible">
+            <div className="space-y-1 px-5 pb-3 pt-4 sm:px-6">
+              {/* De */}
+              <div className="flex items-start gap-3">
+                <span className="w-16 shrink-0 pt-2 text-sm text-ink-muted">De</span>
+                <div ref={sendersBox} className="relative min-w-0 flex-1">
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={showSenders}
+                    onClick={() => setShowSenders((value) => !value)}
+                    className="tap flex max-w-full items-center gap-1.5 rounded-lg py-1.5 text-left text-sm hover:text-brand"
+                  >
+                    <span className="truncate">
+                      {activePool.length === 0 ? "Elige un remitente" : fromLabel(activePool[0])}
+                      {activePool.length > 1 ? ` y ${activePool.length - 1} más` : ""}
+                    </span>
+                    <IconChevronDown size={15} className="shrink-0" />
+                  </button>
+                  {showSenders ? (
+                    <div
+                      role="listbox"
+                      aria-multiselectable="true"
+                      className="absolute left-0 z-20 mt-1 w-[min(34rem,calc(100vw-4rem))] rounded-2xl border border-line bg-surface p-1.5 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
+                    >
+                      {senders.length === 0 ? (
+                        <p className="px-3 py-2 text-sm text-ink-faint">Todavía no hay remitentes.</p>
+                      ) : (
+                        senders.map((sender) => {
+                          const chosen = activePool.some((entry) => entry.id === sender.id);
+                          return (
+                            <button
+                              key={sender.id}
+                              type="button"
+                              role="option"
+                              aria-selected={chosen}
+                              onClick={() => toggleSender(sender.id)}
+                              className="tap flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2"
+                            >
+                              <span className="mt-0.5 w-4 shrink-0 text-brand">{chosen ? <IconCheck size={16} /> : null}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm">
+                                  {sender.name ?? sender.email} &lt;{sender.email}&gt;
+                                </span>
+                                <span className={`block text-xs ${sender.ready ? "text-ink-faint" : "text-warning"}`}>
+                                  {sender.ready
+                                    ? `${sender.transportLabel} · ${formatNumber(sender.remaining)} de ${formatNumber(sender.limit)} disponibles en 24 h`
+                                    : (sender.reason ?? "No puede enviar ahora mismo")}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                      <div className="my-1 border-t border-line-soft" />
+                      <p className="px-3 py-1 text-xs text-ink-faint">
+                        Puedes marcar varias cuentas de la misma vía para repartir el envío.
+                        {campaign.senderIds.length === 0 ? " Sin marcar ninguna, envía quien creó la campaña." : ""}
+                      </p>
+                      <Link href="/remitentes" className="tap flex items-center rounded-lg px-3 py-2 text-sm hover:bg-surface-2">
+                        Gestionar remitentes
+                      </Link>
+                    </div>
+                  ) : null}
+                </div>
+                <div ref={menuBox} className="relative shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Más opciones"
+                    aria-haspopup="menu"
+                    aria-expanded={showMenu}
+                    onClick={() => setShowMenu((value) => !value)}
+                    className="tap flex size-9 items-center justify-center rounded-full text-ink-muted hover:bg-surface-3 hover:text-ink"
+                  >
+                    <IconDots size={18} />
+                  </button>
+                  {showMenu ? (
+                    <div role="menu" className="absolute right-0 z-20 mt-1 w-60 rounded-2xl border border-line bg-surface p-1.5 shadow-[0_16px_50px_rgba(0,0,0,0.12)]">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="tap flex w-full items-center rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-2"
+                        onClick={() => {
+                          setShowFields((value) => !value);
+                          setShowMenu(false);
+                        }}
+                      >
+                        {showFields ? "Ocultar los campos extra" : "Nombre, vista previa y respuesta"}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="tap flex w-full items-center rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-surface-2"
+                        onClick={() => {
+                          setShowMenu(false);
+                          remove();
+                        }}
+                      >
+                        Borrar la campaña
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               </div>
 
-              <div>
-                <label className="label" htmlFor="subject">
+              {/* Para */}
+              <div className="flex items-start gap-3">
+                <span className="w-16 shrink-0 pt-2 text-sm text-ink-muted">Para</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 py-1">
+                  {chosenLists.map((list) => (
+                    <span key={list.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-surface-2 py-1 pl-2.5 pr-1 text-sm">
+                      <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: list.color }} />
+                      <span className="truncate">{list.name}</span>
+                      <span className="text-xs tabular-nums text-ink-faint">{formatNumber(list.contactCount)}</span>
+                      <button type="button" aria-label={`Quitar ${list.name}`} onClick={() => toggleList(list.id)} className="flex size-5 items-center justify-center rounded-full text-ink-faint hover:bg-surface-3 hover:text-ink">
+                        <IconClose size={12} />
+                      </button>
+                    </span>
+                  ))}
+                  {chosenViews.map((view) => (
+                    <span key={view.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-surface-2 py-1 pl-2.5 pr-1 text-sm">
+                      <span className="truncate">{view.name}</span>
+                      <span className="text-xs tabular-nums text-ink-faint">{formatNumber(view.contactCount)}</span>
+                      <button type="button" aria-label={`Quitar ${view.name}`} onClick={() => toggleView(view.id)} className="flex size-5 items-center justify-center rounded-full text-ink-faint hover:bg-surface-3 hover:text-ink">
+                        <IconClose size={12} />
+                      </button>
+                    </span>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setShowRecipients(true)}
+                    className="tap inline-flex items-center rounded-lg border border-brand-soft bg-brand-tint px-2.5 py-1 text-sm font-medium text-brand hover:border-brand"
+                  >
+                    {chosenLists.length + chosenViews.length > 0 ? "Cambiar" : "Elegir destinatarios"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Asunto */}
+              <div className="flex items-center gap-3">
+                <label htmlFor="subject" className="w-16 shrink-0 text-sm text-ink-muted">
                   Asunto
                 </label>
-                <Input
+                <input
                   id="subject"
                   value={campaign.subject}
                   onChange={(event) => update("subject", event.target.value)}
-                  placeholder="{{firstName}}, novedades de Eture"
+                  placeholder="Escribe el asunto del correo"
+                  className="tap min-w-0 flex-1 border-0 bg-transparent py-2 text-sm text-ink outline-none placeholder:text-ink-faint"
                 />
               </div>
 
-              <div>
-                <label className="label" htmlFor="previewText">
-                  Texto de vista previa
-                </label>
-                <Input
-                  id="previewText"
-                  value={campaign.previewText ?? ""}
-                  onChange={(event) => update("previewText", event.target.value)}
-                  placeholder="La línea que se ve en la bandeja tras el asunto"
-                />
-              </div>
-
-              <div>
-                <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                  <span className="label mb-0 mr-1">Insertar</span>
-                  {MERGE_FIELDS.map((field) => (
-                    <button
-                      key={field.key}
-                      type="button"
-                      onClick={() => insertTag(field.key)}
-                      className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-xs text-brand transition-colors hover:bg-surface-3"
-                    >
-                      {field.label}
-                    </button>
-                  ))}
-                  {customFieldKeys.map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => insertTag(key)}
-                      className="rounded-md border border-line bg-surface-2 px-2 py-1 font-mono text-xs text-info transition-colors hover:bg-surface-3"
-                    >
-                      {key}
-                    </button>
-                  ))}
-                </div>
-
-                {showPreview ? (
-                  <div className="overflow-hidden rounded-lg border border-line">
-                    <iframe
-                      title="Vista previa del correo"
-                      // El HTML del correo se aísla en un iframe con sandbox:
-                      // así no puede ejecutar scripts ni heredar los estilos
-                      // del panel, y se ve como lo verá el destinatario.
-                      sandbox=""
-                      srcDoc={`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:20px;background:#fff;font-family:Arial,Helvetica,sans-serif;}</style></head><body>${campaign.html}</body></html>`}
-                      className="h-[460px] w-full bg-white"
+              {showFields ? (
+                <div className="grid gap-3 border-t border-line-soft pb-1 pt-3 sm:grid-cols-2">
+                  <div>
+                    <label className="label" htmlFor="name">
+                      Nombre interno
+                    </label>
+                    <Input id="name" value={campaign.name} onChange={(event) => update("name", event.target.value)} />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="previewText">
+                      Texto de vista previa
+                    </label>
+                    <Input
+                      id="previewText"
+                      value={campaign.previewText ?? ""}
+                      onChange={(event) => update("previewText", event.target.value)}
+                      placeholder="La línea que se ve en la bandeja tras el asunto"
                     />
                   </div>
-                ) : (
-                  <textarea
-                    ref={htmlRef}
-                    id="html"
-                    value={campaign.html}
-                    onChange={(event) => update("html", event.target.value)}
-                    spellCheck={false}
-                    className="field h-[460px] resize-y font-mono text-xs leading-relaxed"
-                    aria-label="Contenido HTML del correo"
-                  />
-                )}
-
-                <p className="mt-2 text-xs text-ink-faint">
-                  Escribe HTML. Usa{" "}
-                  <code className="rounded bg-surface-3 px-1 font-mono">{"{{firstName | equipo}}"}</code> para
-                  dar un valor por defecto cuando el campo esté vacío.
-                </p>
-              </div>
-            </div>
-          </Card>
-        ) : null}
-
-        {tab === "destinatarios" ? (
-          <Card>
-            <CardHeader
-              title="Listas de destinatarios"
-              description="Un contacto que esté en varias listas recibe un único correo."
-            />
-            <div className="space-y-1.5 p-5">
-              {lists.length === 0 ? (
-                <p className="text-sm text-ink-faint">Todavía no hay listas de contactos.</p>
-              ) : (
-                lists.map((list) => {
-                  const checked = campaign.listIds.includes(list.id);
-                  return (
-                    <label
-                      key={list.id}
-                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-3 transition-colors ${
-                        checked ? "border-brand-soft bg-brand-tint" : "border-line"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleList(list.id)}
-                        className="size-4 shrink-0 rounded border-line bg-surface-2 accent-brand"
-                      />
-                      <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: list.color }} />
-                      <span className="min-w-0 flex-1 truncate text-sm">{list.name}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-ink-faint">
-                        {formatNumber(list.contactCount)}
-                      </span>
+                  <div>
+                    <label className="label" htmlFor="fromName">
+                      Nombre del remitente
                     </label>
-                  );
-                })
-              )}
+                    <Input id="fromName" value={campaign.fromName ?? ""} onChange={(event) => update("fromName", event.target.value)} placeholder="Eture Sports" />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="replyTo">
+                      Responder a
+                    </label>
+                    <Input
+                      id="replyTo"
+                      type="email"
+                      value={campaign.replyTo ?? ""}
+                      onChange={(event) => update("replyTo", event.target.value)}
+                      placeholder="marketing@eturesports.com"
+                    />
+                  </div>
+                </div>
+              ) : null}
             </div>
-            <div className="border-t border-line px-5 py-4">
-              <h3 className="text-sm font-medium">Vistas guardadas (segmentos)</h3>
-              <p className="mt-0.5 text-xs text-ink-muted">
-                Recibe el correo quien cumpla los filtros de la vista en el momento de preparar el envío. Las vistas se
-                crean en Contactos, con &quot;Guardar esta vista&quot;.
-              </p>
-              <div className="mt-3 space-y-1.5">
-                {views.length === 0 ? (
-                  <p className="text-sm text-ink-faint">Todavía no hay vistas guardadas.</p>
-                ) : (
-                  views.map((view) => {
-                    const checked = campaign.viewIds.includes(view.id);
-                    return (
-                      <label
-                        key={view.id}
-                        className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-3 transition-colors ${
-                          checked ? "border-brand-soft bg-brand-tint" : "border-line"
-                        }`}
+
+            <RichEditor
+              value={campaign.html}
+              onChange={(html) => update("html", html)}
+              fields={mergeFields}
+              signature={signature}
+              onSubject={(subject) => {
+                if (!campaign.subject.trim()) update("subject", subject);
+              }}
+            />
+            <p className="border-t border-line px-5 py-2 text-xs text-ink-faint sm:px-6">
+              Los datos entre llaves se cambian por los de cada contacto.{" "}
+              <code className="rounded bg-surface-3 px-1 font-mono">{"{{firstName | equipo}}"}</code> pone «equipo» cuando no hay nombre.
+            </p>
+          </Card>
+
+          {/* Seguimientos */}
+          <div className="flex flex-col items-center">
+            <span className="h-8 w-px bg-line" aria-hidden="true" />
+            {showSequence ? null : (
+              <Button type="button" variant="secondary" onClick={() => setShowSequence(true)}>
+                <IconPlus size={16} />
+                Añadir un correo de seguimiento
+              </Button>
+            )}
+          </div>
+          {showSequence ? (
+            <SequenceEditor
+              campaignId={campaign.id}
+              steps={steps}
+              senders={senders.map((sender) => ({ id: sender.id, name: sender.name ?? sender.email, email: sender.email }))}
+              subject={campaign.subject}
+              totalRecipients={campaign.totalRecipients || reach}
+            />
+          ) : null}
+        </div>
+
+        {/* Ajustes */}
+        <aside className="min-w-0 space-y-5">
+          {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
+
+          <section>
+            <h2 className="mb-2 text-base font-medium">Ajustes</h2>
+            <ul className="divide-y divide-line-soft">
+              <li className="py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm">Programar el envío</span>
+                  <button
+                    type="button"
+                    aria-label="Programar el envío"
+                    aria-expanded={showSchedule}
+                    onClick={() => setShowSchedule((value) => !value)}
+                    className={`tap flex size-9 items-center justify-center rounded-full hover:bg-surface-3 ${showSchedule || isScheduled ? "text-brand" : "text-ink-muted"}`}
+                  >
+                    <IconCalendar size={18} />
+                  </button>
+                </div>
+                {showSchedule ? (
+                  <div className="space-y-2 pb-1 pt-1">
+                    <Input
+                      id="scheduleAt"
+                      type="datetime-local"
+                      aria-label="Fecha y hora del envío"
+                      value={scheduleAt}
+                      onChange={(event) => setScheduleAt(event.target.value)}
+                    />
+                    {scheduleAt ? <p className="text-xs text-ink-faint">Hora de tu dispositivo. En Nueva York: {newYorkTime(scheduleAt)}.</p> : null}
+                    {isScheduled ? (
+                      <Button type="button" variant="secondary" className="w-full" disabled={busy === "cancelSchedule"} onClick={() => act("cancelSchedule")}>
+                        Cancelar la programación
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full"
+                        disabled={!canSend || !scheduleAt || busy === "schedule"}
+                        onClick={() => act("schedule", { scheduledAt: new Date(scheduleAt).toISOString() })}
                       >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleView(view.id)}
-                          className="size-4 shrink-0 rounded border-line bg-surface-2 accent-brand"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-sm">{view.name}</span>
-                        <span className="shrink-0 text-xs tabular-nums text-ink-faint">
-                          {formatNumber(view.contactCount)}
-                        </span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-            <div className="border-t border-line px-5 py-3 text-sm">
-              Alcance: <strong>{formatNumber(reach)}</strong>{" "}
-              <span className="text-xs text-ink-faint">
-                (con permiso y sin dar de baja; quien esté en varias listas o vistas recibe uno solo)
-              </span>
-            </div>
-          </Card>
-        ) : null}
-
-        {tab === "secuencia" ? (
-          <SequenceEditor
-            campaignId={campaign.id}
-            steps={steps}
-            senders={senders.map((sender) => ({ id: sender.id, name: sender.name ?? sender.email, email: sender.email }))}
-            subject={campaign.subject}
-            totalRecipients={campaign.totalRecipients || reach}
-          />
-        ) : null}
-
-        {tab === "remitentes" ? (
-          <Card>
-            <CardHeader
-              title="Cuentas que envían esta campaña"
-              description="Elige las de una sola vía: o las de Resend o las de Google. Con Google, repartir entre varias cuentas sube el techo diario."
-            />
-
-            <div className="space-y-1.5 p-5">
-              {senders.length === 0 ? (
-                <p className="text-sm text-ink-faint">
-                  No hay cuentas disponibles. Cada miembro del equipo aparece aquí tras iniciar sesión.
+                        {busy === "schedule" ? <Spinner /> : "Programar el envío"}
+                      </Button>
+                    )}
+                  </div>
+                ) : null}
+              </li>
+              <li className="py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm">Piloto automático</span>
+                  <button
+                    type="button"
+                    aria-label="Configurar el piloto automático"
+                    onClick={() =>
+                      setScheduleDraft({
+                        businessHoursOnly: campaign.businessHoursOnly,
+                        autopilot: campaign.autopilot,
+                        sendRatePerHour: campaign.sendRatePerHour,
+                      })
+                    }
+                    className="tap flex size-9 items-center justify-center rounded-full text-ink-muted hover:bg-surface-3 hover:text-ink"
+                  >
+                    <IconSliders size={18} />
+                  </button>
+                </div>
+                <p className="text-xs text-ink-faint">
+                  {scheduleSummary(campaign)}. {formatNumber(campaign.sendRatePerHour)} correos por hora.
                 </p>
-              ) : (
-                senders.map((sender) => {
-                  const checked = campaign.senderIds.includes(sender.id);
-                  const percent = sender.limit > 0 ? Math.min(100, (sender.used / sender.limit) * 100) : 0;
-
-                  return (
-                    <label
-                      key={sender.id}
-                      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-                        checked ? "border-brand-soft bg-brand-tint" : "border-line"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleSender(sender.id)}
-                        className="mt-0.5 size-4 shrink-0 rounded border-line bg-surface-2 accent-brand"
-                      />
-
-                      <span className="min-w-0 flex-1">
-                        <span className="flex flex-wrap items-baseline justify-between gap-2">
-                          <span className="truncate text-sm font-medium">{sender.name ?? sender.email}</span>
-                          <span className="shrink-0 text-xs tabular-nums text-ink-muted">
-                            {formatNumber(sender.remaining)} disponibles
-                          </span>
-                        </span>
-
-                        <span className="mt-0.5 block truncate text-xs text-ink-faint">
-                          {sender.email} · {sender.transportLabel}
-                        </span>
-
-                        <span className="mt-2 block h-1 overflow-hidden rounded-full bg-surface-3">
-                          <span
-                            className={`block h-full rounded-full ${percent > 85 ? "bg-warning" : "bg-brand"}`}
-                            style={{ width: `${percent}%` }}
-                          />
-                        </span>
-                        <span className="mt-1 block text-xs text-ink-faint">
-                          {formatNumber(sender.used)} de {formatNumber(sender.limit)} usados en las últimas 24 h
-                        </span>
-
-                        {!sender.ready && sender.reason ? (
-                          <span className="mt-1.5 block text-xs text-warning">{sender.reason}</span>
-                        ) : null}
-                      </span>
-                    </label>
-                  );
-                })
-              )}
-            </div>
-
-            <div className="border-t border-line px-5 py-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-sm text-ink-muted">Capacidad de la campaña ahora mismo</span>
-                <span className="text-lg font-medium tabular-nums text-brand">
-                  {formatNumber(poolRemaining)} correos
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-ink-faint">
-                Techo conjunto de {formatNumber(poolLimit)} cada 24 h con {activePool.length} cuenta(s).
-                {campaign.senderIds.length === 0
-                  ? " Sin selección envía sólo quien creó la campaña."
-                  : ""}
-              </p>
-              {reach > poolRemaining ? (
-                <div className="mt-3">
-                  <Alert tone="info">
-                    Los {formatNumber(reach)} destinatarios no caben en la capacidad actual: se enviarán{" "}
-                    {formatNumber(poolRemaining)} ahora y el resto según se libere cuota. Añade más cuentas al grupo
-                    para acabar antes.
-                  </Alert>
-                </div>
-              ) : null}
-            </div>
-          </Card>
-        ) : null}
-
-        {tab === "ajustes" ? (
-          <Card>
-            <CardHeader title="Ajustes de envío" />
-            <div className="space-y-4 p-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="label" htmlFor="fromName">
-                    Nombre del remitente
-                  </label>
-                  <Input
-                    id="fromName"
-                    value={campaign.fromName ?? ""}
-                    onChange={(event) => update("fromName", event.target.value)}
-                    placeholder="Eture Sports"
-                  />
-                  <p className="mt-1 text-xs text-ink-faint">Se enviará desde {senderEmail}.</p>
-                </div>
-                <div>
-                  <label className="label" htmlFor="replyTo">
-                    Responder a
-                  </label>
-                  <Input
-                    id="replyTo"
-                    type="email"
-                    value={campaign.replyTo ?? ""}
-                    onChange={(event) => update("replyTo", event.target.value)}
-                    placeholder="marketing@eturesports.com"
+              </li>
+              <li className="py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm">Registrar aperturas y clics</span>
+                  <Switch
+                    label="Registrar aperturas y clics"
+                    checked={tracking}
+                    onChange={(next) => {
+                      setCampaign((current) => ({ ...current, trackOpens: next, trackClicks: next }));
+                      setDirty(true);
+                    }}
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="label" htmlFor="rate">
-                  Ritmo de envío
-                </label>
-                <Select
-                  id="rate"
-                  value={String(campaign.sendRatePerHour)}
-                  onChange={(event) => update("sendRatePerHour", Number(event.target.value))}
-                >
-                  <option value="60">Lento: 60 correos/hora</option>
-                  <option value="150">Moderado: 150 correos/hora</option>
-                  <option value="300">Normal: 300 correos/hora</option>
-                  <option value="600">Rápido: 600 correos/hora</option>
-                  <option value="1200">Muy rápido: 1.200 correos/hora</option>
-                  <option value="2500">Intensivo: 2.500 correos/hora</option>
-                  <option value="5000">Masivo: 5.000 correos/hora</option>
-                </Select>
-                <p className="mt-1 text-xs text-ink-faint">
-                  Ritmo conjunto de todas las cuentas de la campaña. Enviar despacio mejora la entregabilidad; los
-                  ritmos altos sólo tienen sentido si el grupo de remitentes es amplio.
+              </li>
+              <li className="py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm">Enlace de baja</span>
+                  <Switch
+                    label="Enlace de baja"
+                    disabled={usesResend}
+                    checked={usesResend || campaign.includeUnsubscribe}
+                    onChange={(next) => update("includeUnsubscribe", next)}
+                  />
+                </div>
+                <p className="text-xs text-ink-faint">
+                  {usesResend ? "Obligatorio al enviar por Resend." : "Pie con vuestra dirección y el enlace para darse de baja."}
                 </p>
+              </li>
+            </ul>
+            {!usesResend && !campaign.includeUnsubscribe ? (
+              <div className="mt-2">
+                <Alert tone="warning">Sin enlace de baja, un envío comercial incumple la normativa y es más probable que acabe en spam.</Alert>
               </div>
+            ) : null}
+          </section>
 
-              <AutopilotEditor
-                businessHoursOnly={campaign.businessHoursOnly}
-                autopilot={campaign.autopilot}
-                ratePerHour={campaign.sendRatePerHour}
-                recipients={campaign.totalRecipients || reach}
-                onChange={(next) => {
-                  setCampaign((current) => ({ ...current, ...next }));
-                  setDirty(true);
-                }}
-              />
-
-              <div className="space-y-2.5 border-t border-line pt-4">
-                <Checkbox
-                  label="Registrar aperturas"
-                  description="Inserta un píxel invisible. Algunos clientes de correo lo bloquean."
-                  checked={campaign.trackOpens}
-                  onChange={(event) => update("trackOpens", event.target.checked)}
-                />
-                <Checkbox
-                  label="Registrar clics"
-                  description="Los enlaces pasan por un redirector para poder contarlos."
-                  checked={campaign.trackClicks}
-                  onChange={(event) => update("trackClicks", event.target.checked)}
-                />
-                <Checkbox
-                  label="Incluir pie con dirección y enlace de baja"
-                  description={
-                    usesResend
-                      ? "Obligatorio al enviar por Resend."
-                      : "Obligatorio en comunicaciones comerciales. Desactívalo sólo en avisos transaccionales."
-                  }
-                  disabled={usesResend}
-                  checked={usesResend || campaign.includeUnsubscribe}
-                  onChange={(event) => update("includeUnsubscribe", event.target.checked)}
-                />
-              </div>
-
-              {!usesResend && !campaign.includeUnsubscribe ? (
-                <Alert tone="warning">
-                  Sin enlace de baja, un envío comercial incumple la normativa y es mucho más probable que acabe
-                  marcado como spam.
-                </Alert>
-              ) : null}
-            </div>
-          </Card>
-        ) : null}
-      </div>
-
-      {/* Panel lateral de acciones */}
-      <div className="space-y-4">
-        <Card>
-          <CardHeader title="Enviar" />
-          <div className="space-y-4 p-5">
+          <section className="space-y-3">
+            <h2 className="text-base font-medium">Resumen</h2>
             <dl className="space-y-1.5 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Destinatarios en cola</dt>
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-muted">Destinatarios</dt>
                 <dd className="tabular-nums font-medium">{formatNumber(campaign.totalRecipients || reach)}</dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-3">
                 <dt className="text-ink-muted">Capacidad ahora (24 h)</dt>
                 <dd className="tabular-nums font-medium">{formatNumber(poolRemaining)}</dd>
               </div>
-              {steps.filter((step) => step.isActive).length > 0 ? (
-                <div className="flex justify-between">
-                  <dt className="text-ink-muted">Seguimientos</dt>
-                  <dd className="tabular-nums font-medium">
-                    <button type="button" onClick={() => setTab("secuencia")} className="text-brand hover:underline">
-                      {steps.filter((step) => step.isActive).length}
-                    </button>
-                  </dd>
-                </div>
-              ) : null}
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Cuentas remitentes</dt>
-                <dd className="tabular-nums font-medium">
-                  <button
-                    type="button"
-                    onClick={() => setTab("remitentes")}
-                    className="text-brand hover:underline"
-                  >
-                    {activePool.length}
-                  </button>
-                </dd>
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-muted">Techo cada 24 h</dt>
+                <dd className="tabular-nums font-medium">{formatNumber(poolLimit)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-muted">Seguimientos</dt>
+                <dd className="tabular-nums font-medium">{steps.filter((step) => step.isActive).length}</dd>
               </div>
             </dl>
 
-            {mixed ? (
-              <Alert tone="warning">
-                Has mezclado remitentes de Google y de Resend. Deja sólo los de una vía en la pestaña «remitentes».
-              </Alert>
-            ) : null}
-
+            {mixed ? <Alert tone="warning">Has mezclado remitentes de Google y de Resend. Deja sólo los de una vía en «De».</Alert> : null}
             {notReady.length > 0 ? (
-              <Alert tone="warning">
-                {notReady.length} cuenta(s) del grupo no pueden enviar ahora mismo. Revísalas en la pestaña
-                «remitentes».
-              </Alert>
+              <Alert tone="warning">{notReady.length} cuenta(s) elegidas no pueden enviar ahora mismo. Míralo en «De».</Alert>
             ) : null}
-
-            {!canSend ? (
+            {reach > poolRemaining && poolRemaining > 0 ? (
               <Alert tone="info">
-                Para poder enviar hacen falta un asunto, un contenido y al menos una lista de destinatarios.
+                No caben todos hoy: saldrán {formatNumber(poolRemaining)} ahora y el resto según se libere cuota, sin que tengas que hacer nada.
               </Alert>
             ) : null}
+            {!canSend ? <Alert tone="info">Para enviar hacen falta un asunto, un contenido y al menos una lista de destinatarios.</Alert> : null}
+          </section>
 
-            <div className="space-y-2 border-t border-line pt-4">
-              <label className="label" htmlFor="testEmail">
-                Enviar una prueba
-              </label>
-              <div className="flex gap-2">
-                <Input
-                  id="testEmail"
-                  type="email"
-                  value={testEmail}
-                  onChange={(event) => setTestEmail(event.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy === "test" || !testEmail}
-                  onClick={() => act("test", { email: testEmail })}
-                >
-                  {busy === "test" ? <Spinner /> : "Probar"}
-                </Button>
-              </div>
+          <section className="space-y-2">
+            <label className="label" htmlFor="testEmail">
+              Enviar una prueba
+            </label>
+            <div className="flex gap-2">
+              <Input id="testEmail" type="email" value={testEmail} onChange={(event) => setTestEmail(event.target.value)} />
+              <Button type="button" variant="secondary" disabled={busy === "test" || !testEmail} onClick={() => act("test", { email: testEmail })}>
+                {busy === "test" ? <Spinner /> : "Probar"}
+              </Button>
             </div>
+          </section>
 
-            <div className="space-y-2 border-t border-line pt-4">
-              <label className="label" htmlFor="scheduleAt">
-                Programar
-              </label>
-              <Input
-                id="scheduleAt"
-                type="datetime-local"
-                value={scheduleAt}
-                onChange={(event) => setScheduleAt(event.target.value)}
-              />
-              {scheduleAt ? (
-                <p className="text-xs text-ink-faint">Hora de tu ordenador. En Nueva York: {newYorkTime(scheduleAt)}.</p>
-              ) : null}
-              {isScheduled ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  disabled={busy === "cancelSchedule"}
-                  onClick={() => act("cancelSchedule")}
-                >
-                  Cancelar programación
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  disabled={!canSend || !scheduleAt || busy === "schedule"}
-                  onClick={() => act("schedule", { scheduledAt: new Date(scheduleAt).toISOString() })}
-                >
-                  {busy === "schedule" ? <Spinner /> : "Programar envío"}
-                </Button>
-              )}
-            </div>
-
-            <Button
-              type="button"
-              size="lg"
-              className="w-full"
-              disabled={!canSend || busy === "send"}
-              onClick={() => {
-                if (confirm(`Se enviará a unos ${formatNumber(reach)} contactos reales. ¿Continuar?`)) act("send");
-              }}
-            >
-              {busy === "send" ? (
-                <>
-                  <Spinner /> Enviando…
-                </>
-              ) : (
-                <>
-                  <IconSend size={16} />
-                  Enviar ahora
-                </>
-              )}
-            </Button>
-          </div>
-        </Card>
-
-        {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
-
-        <div className="flex gap-2">
-          <Button type="button" variant="secondary" className="flex-1" disabled={saving} onClick={() => save()}>
+          <Button type="button" variant="secondary" className="w-full" disabled={saving || !dirty} onClick={() => save()}>
             {saving ? "Guardando…" : dirty ? "Guardar cambios" : "Guardado"}
           </Button>
-          <Button type="button" variant="danger" onClick={remove} aria-label="Borrar campaña">
-            <IconTrash size={16} />
-          </Button>
-        </div>
+        </aside>
       </div>
-    </div>
+
+      {showRecipients ? (
+        <RecipientsDialog
+          lists={lists}
+          views={views}
+          listIds={campaign.listIds}
+          viewIds={campaign.viewIds}
+          reach={reach}
+          onToggleList={toggleList}
+          onToggleView={toggleView}
+          onAddList={(id) => {
+            setCampaign((current) => (current.listIds.includes(id) ? current : { ...current, listIds: [...current.listIds, id] }));
+            setDirty(true);
+          }}
+          onClose={() => setShowRecipients(false)}
+        />
+      ) : null}
+
+      {scheduleDraft ? (
+        <Modal
+          title="Piloto automático"
+          size="lg"
+          onClose={() => setScheduleDraft(null)}
+          footer={
+            <>
+              <Button type="button" variant="secondary" onClick={() => setScheduleDraft(null)}>
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setCampaign((current) => ({ ...current, ...scheduleDraft }));
+                  setDirty(true);
+                  setScheduleDraft(null);
+                }}
+              >
+                Aplicar
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-4 pb-2">
+            <p className="text-sm text-ink-muted">
+              Enviar poco a poco y en horario de trabajo mejora la entrega: los filtros de correo desconfían de los envíos de golpe.
+            </p>
+            <AutopilotEditor
+              businessHoursOnly={scheduleDraft.businessHoursOnly}
+              autopilot={scheduleDraft.autopilot}
+              ratePerHour={scheduleDraft.sendRatePerHour}
+              recipients={campaign.totalRecipients || reach}
+              onChange={(next) => setScheduleDraft((current) => (current ? { ...current, ...next } : current))}
+            />
+            <div>
+              <label className="label" htmlFor="rate">
+                Ritmo de envío
+              </label>
+              <Select
+                id="rate"
+                value={String(scheduleDraft.sendRatePerHour)}
+                onChange={(event) => setScheduleDraft((current) => (current ? { ...current, sendRatePerHour: Number(event.target.value) } : current))}
+              >
+                {RATES.map((rate) => (
+                  <option key={rate.value} value={rate.value}>
+                    {rate.label}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-ink-faint">Ritmo conjunto de todas las cuentas de la campaña. Ir despacio mejora la entrega.</p>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {showPreview ? (
+        <Modal title="Vista previa" size="lg" onClose={() => setShowPreview(false)} footer={<Button type="button" variant="secondary" onClick={() => setShowPreview(false)}>Cerrar</Button>}>
+          <p className="mb-1 text-xs text-ink-faint">Asunto</p>
+          <p className="mb-3 text-sm font-medium">{campaign.subject || "Sin asunto"}</p>
+          <div className="overflow-hidden rounded-xl border border-line">
+            <iframe
+              title="Vista previa del correo"
+              // El HTML del correo se aísla en un iframe con sandbox: no puede
+              // ejecutar scripts ni heredar los estilos del panel.
+              sandbox=""
+              srcDoc={`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;padding:20px;background:#fff;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1d1d1f}img{max-width:100%;height:auto}</style></head><body>${campaign.html}</body></html>`}
+              className="h-[60dvh] w-full bg-white"
+            />
+          </div>
+          <p className="mt-2 text-xs text-ink-faint">
+            Al enviar se añaden el pie con la dirección y el enlace de baja, y los datos entre llaves se cambian por los de cada contacto.
+          </p>
+        </Modal>
+      ) : null}
+    </>
   );
 }
 

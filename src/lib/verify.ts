@@ -135,6 +135,10 @@ function editDistance(a: string, b: string): number {
 }
 
 /** Dominio conocido al que se parece este, si hay alguno a un carácter. */
+export function isDisposableDomain(domain: string): boolean {
+  return DISPOSABLE_DOMAINS.has(domain.toLowerCase());
+}
+
 export function suggestDomain(domain: string): string | null {
   if (COMMON_DOMAINS.includes(domain)) return null;
 

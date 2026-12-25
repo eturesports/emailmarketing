@@ -32,7 +32,7 @@ export const dynamic = "force-dynamic";
 const EDITABLE = new Set<string>([CAMPAIGN_STATUS.DRAFT, CAMPAIGN_STATUS.SCHEDULED]);
 
 export default async function CampaignDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
 
   const campaign = await prisma.campaign.findUnique({
@@ -42,6 +42,21 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
   if (!campaign) notFound();
 
   const editable = EDITABLE.has(campaign.status);
+
+  const statusLabel = CAMPAIGN_STATUS_LABELS[campaign.status as CampaignStatus] ?? campaign.status;
+  const description =
+    campaign.status === CAMPAIGN_STATUS.SCHEDULED && campaign.scheduledAt
+      ? `Programada para el ${formatDateTime(campaign.scheduledAt)}`
+      : campaign.completedAt
+        ? `Enviada el ${formatDateTime(campaign.completedAt)}`
+        : campaign.subject || "Sin asunto";
+
+  const back = (
+    <Link href="/campanas" className="tap mb-4 inline-flex items-center gap-1 text-xs text-ink-muted hover:text-brand">
+      <IconChevronLeft size={14} />
+      Volver a campañas
+    </Link>
+  );
 
   const header = (
     <>
@@ -140,8 +155,11 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
 
     return (
       <>
-        {header}
+        {back}
         <CampaignEditor
+          statusLabel={statusLabel}
+          description={campaign.status === CAMPAIGN_STATUS.SCHEDULED ? description : "Borrador: no sale nada hasta que pulses «Enviar correos»."}
+          signature={user.signatureHtml}
           campaign={{
             id: campaign.id,
             name: campaign.name,

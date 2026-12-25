@@ -6,7 +6,9 @@ import { RESEND_KEY, getResendCeiling } from "@/lib/quota";
 import { RAMP_STEPS, rampLimit } from "@/lib/ramp";
 import { getResendDailyLimit, isRampEnabled } from "@/lib/settings";
 import { formatNumber } from "@/lib/utils";
-import { Badge, Card, CardHeader, PageHeader, ProgressBar } from "@/components/ui";
+import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, ProgressBar, Table, Td, Th } from "@/components/ui";
+import { latestScores } from "@/lib/sender-health";
+import { warmupStatus } from "@/lib/warmup-status";
 
 export const metadata: Metadata = { title: "Calentamiento" };
 export const dynamic = "force-dynamic";
@@ -15,6 +17,9 @@ const DAYS = 21;
 
 export default async function WarmupPage() {
   await requireUser();
+
+  const senders = await prisma.sender.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, label: true, fromEmail: true, transport: true, isActive: true } });
+  const scores = await latestScores(senders.map((sender) => sender.id));
 
   const [enabled, daily, ceiling, rows] = await Promise.all([
     isRampEnabled(),
@@ -45,6 +50,58 @@ export default async function WarmupPage() {
         description="Un dominio nuevo que envía miles de correos de golpe acaba en spam. Aquí el volumen sube poco a poco, solo."
       />
 
+      <Card>
+        {senders.length === 0 ? (
+          <EmptyState
+            title="Todavía no hay cuentas"
+            description="Crea un remitente y aparecerá aquí con su reputación."
+            action={<LinkButton href="/remitentes">Crear un remitente</LinkButton>}
+          />
+        ) : (
+          <Table>
+            <thead>
+              <tr>
+                <Th>Cuenta</Th>
+                <Th>Estado</Th>
+                <Th>Reputación</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {senders.map((sender) => {
+                const status = warmupStatus(sender, enabled, finished);
+                const score = scores.get(sender.id);
+                return (
+                  <tr key={sender.id} className="hover:bg-surface-2">
+                    <Td>
+                      <Link href={`/calentamiento/${sender.id}`} className="font-medium text-ink hover:text-brand">
+                        {sender.fromEmail}
+                      </Link>
+                      <span className="block text-xs text-ink-faint">{sender.label}</span>
+                    </Td>
+                    <Td>
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                    </Td>
+                    <Td className="tabular-nums">
+                      {score === undefined ? (
+                        <Link href={`/calentamiento/${sender.id}`} className="text-brand hover:underline">
+                          Calcular
+                        </Link>
+                      ) : (
+                        <>
+                          <span className="font-medium">{score}</span>
+                          <span className="text-ink-faint"> de 100</span>
+                        </>
+                      )}
+                    </Td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+
+      <h2 className="mb-3 mt-8 text-base font-medium">Subida gradual del envío por Resend</h2>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="p-5">
           <p className="text-xs font-medium text-ink-muted">Estado</p>

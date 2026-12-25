@@ -2,7 +2,7 @@ import { LinkTabs } from "./charts";
 
 const TABS = [
   { key: "todos", label: "Todos", href: "/contactos" },
-  { key: "bajas", label: "Bajas", href: "/contactos?status=UNSUBSCRIBED" },
+  { key: "bajas", label: "Bajas", href: "/bajas" },
   { key: "bloqueados", label: "Bloqueados", href: "/bloqueados" },
   { key: "listas", label: "Listas", href: "/listas" },
 ];

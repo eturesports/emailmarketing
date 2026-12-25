@@ -337,3 +337,52 @@ test("piloto automático: horario, próxima apertura y estimación", async () =>
   assert.equal(autopilotSchema.safeParse({ ...schedule, days: schedule.days.map((day) => ({ ...day, from: 18, to: 10 })) }).success, false);
   assert.deepEqual(parseAutopilot(JSON.parse(JSON.stringify(schedule))), schedule);
 });
+
+test("entregabilidad: la dirección mal escrita, el buzón temporal y el dominio imitado se señalan", async () => {
+  const { diagnose } = await import("../src/lib/deliverability");
+  const good = { mx: ["mx.example.com"], spf: "v=spf1 include:amazonses.com ~all", dkimSelector: "resend", dmarc: "v=DMARC1; p=quarantine", bimi: null, blocklists: [] };
+  const state = (email: string, id: string) => diagnose(email, good).find((check) => check.id === id)?.state;
+
+  assert.equal(state("ana@example.com", "format"), "ok");
+  assert.equal(state("ana@@example", "format"), "fail");
+  assert.equal(state("ana@mailinator.com", "disposable"), "fail");
+  assert.equal(state("ana@example.com", "disposable"), "ok");
+  assert.equal(state("ana@gmial.com", "typo"), "warn", "gmial.com se parece a gmail.com");
+  assert.equal(state("ana@example.com", "typo"), "ok");
+  // Lo grave va primero, para que se vea sin desplegar nada.
+  assert.equal(diagnose("ana@mailinator.com", good)[0].state, "fail");
+});
+
+test("calentamiento: el estado de una cuenta depende de su vía y de la subida gradual", async () => {
+  const { warmupStatus } = await import("../src/lib/warmup-status");
+  const resend = { transport: "RESEND", isActive: true };
+  assert.equal(warmupStatus(resend, true, false).label, "En marcha");
+  assert.equal(warmupStatus(resend, true, true).label, "Terminado");
+  assert.equal(warmupStatus(resend, false, false).tone, "warning");
+  assert.equal(warmupStatus({ transport: "GMAIL_API", isActive: true }, true, false).label, "Sin calentamiento");
+  assert.equal(warmupStatus({ ...resend, isActive: false }, true, false).label, "Desactivada");
+});
+
+test("destinatarios pegados: se separan, se limpian y no se repiten", async () => {
+  const { parsePastedEmails } = await import("../src/lib/paste");
+  const { valid, invalid } = parsePastedEmails("Ana@Ejemplo.com, luis@ejemplo.com;\n<marta@ejemplo.com>\nana@ejemplo.com\nno-es-un-correo\n\n");
+  assert.deepEqual(valid, ["ana@ejemplo.com", "luis@ejemplo.com", "marta@ejemplo.com"]);
+  assert.deepEqual(invalid, ["no-es-un-correo"]);
+  assert.deepEqual(parsePastedEmails("   "), { valid: [], invalid: [] });
+});
+
+test("editor: un correo maquetado se edita en HTML y los enlaces sólo pueden ser web o de correo", async () => {
+  const { isDesignedHtml, safeLink, escapeHtml } = await import("../src/lib/html-safe");
+  assert.equal(isDesignedHtml("<p>Hola <b>Ana</b></p><ul><li>uno</li></ul>"), false);
+  assert.equal(isDesignedHtml('<table role="presentation"><tr><td>Hola</td></tr></table>'), true);
+  assert.equal(isDesignedHtml("<!doctype html><html><body>Hola</body></html>"), true);
+  assert.equal(isDesignedHtml("<style>p{color:red}</style><p>Hola</p>"), true);
+
+  assert.equal(safeLink("eturesports.com/becas"), "https://eturesports.com/becas");
+  assert.equal(safeLink(" https://eturesports.com "), "https://eturesports.com");
+  assert.equal(safeLink("mailto:hola@example.com"), "mailto:hola@example.com");
+  assert.equal(safeLink("javascript:alert(1)"), null);
+  assert.equal(safeLink("data:text/html,<script>1</script>"), null);
+  assert.equal(safeLink(""), null);
+  assert.equal(escapeHtml(`"><img src=x onerror=1>`), "&quot;&gt;&lt;img src=x onerror=1&gt;");
+});

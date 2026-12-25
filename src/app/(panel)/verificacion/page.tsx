@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { VERIFICATION, VERIFICATION_LABELS, type Verification } from "@/lib/constants";
 import { formatDateTime, formatNumber, truncate } from "@/lib/utils";
 import { Badge, Card, CardHeader, PageHeader, Table, Td, Th } from "@/components/ui";
-import { Donut } from "@/components/charts";
+import { Donut, LinkTabs, Pager } from "@/components/charts";
 import { VerifyButton } from "@/components/verify-button";
 
 export const metadata: Metadata = { title: "Verificación" };
@@ -20,10 +20,141 @@ function reasonKey(reason: string): string {
   return reason;
 }
 
-export default async function VerificationPage() {
-  await requireUser();
+const VIEWS = [
+  { key: "resumen", label: "Resumen", href: "/verificacion" },
+  { key: "verificaciones", label: "Verificaciones", href: "/verificacion?vista=verificaciones" },
+  { key: "listas", label: "Listas", href: "/verificacion?vista=listas" },
+];
+const PAGE_SIZE = 30;
+const RESULTS: Verification[] = [VERIFICATION.VALID, VERIFICATION.RISKY, VERIFICATION.INVALID];
 
-  const [groups, reasons, recent] = await Promise.all([
+type Search = { vista?: string; resultado?: string; pagina?: string };
+
+export default async function VerificationPage({ searchParams }: { searchParams: Promise<Search> }) {
+  await requireUser();
+  const params = await searchParams;
+  const view = VIEWS.some((entry) => entry.key === params.vista) ? (params.vista as string) : "resumen";
+  const pendingTotal = await prisma.contact.count({ where: { verification: VERIFICATION.UNKNOWN } });
+  const header = (
+    <>
+      <PageHeader
+        title="Verificación"
+        description="Comprueba las direcciones antes de enviar: cada rebote que se evita protege la entrega de todo lo demás."
+        action={<VerifyButton pending={pendingTotal} />}
+      />
+      <LinkTabs tabs={VIEWS} current={view} />
+    </>
+  );
+
+  if (view === "verificaciones") {
+    const result = RESULTS.find((entry) => entry === params.resultado);
+    const page = Math.max(1, Number.parseInt(params.pagina ?? "1", 10) || 1);
+    const where = { verifiedAt: { not: null }, ...(result ? { verification: result } : {}) };
+    const [total, rows] = await Promise.all([
+      prisma.contact.count({ where }),
+      prisma.contact.findMany({
+        where,
+        orderBy: { verifiedAt: "desc" },
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+        select: { id: true, email: true, verification: true, verificationReason: true, verifiedAt: true },
+      }),
+    ]);
+    const href = (key?: string, target = 1) =>
+      `/verificacion?${new URLSearchParams({ vista: "verificaciones", ...(key ? { resultado: key } : {}), ...(target > 1 ? { pagina: String(target) } : {}) })}`;
+    return (
+      <>
+        {header}
+        <div className="mb-3 flex flex-wrap gap-2">
+          {[undefined, ...RESULTS].map((key) => (
+            <Link
+              key={key ?? "todas"}
+              href={href(key)}
+              aria-current={key === result ? "true" : undefined}
+              className={`tap inline-flex items-center rounded-full border px-3 py-1.5 text-sm ${key === result ? "border-brand-soft bg-brand-tint font-medium text-brand" : "border-line text-ink-muted hover:bg-surface-2"}`}
+            >
+              {key ? VERIFICATION_LABELS[key] : "Todas"}
+            </Link>
+          ))}
+        </div>
+        <Card>
+          {rows.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-ink-faint">No hay direcciones comprobadas con este resultado.</p>
+          ) : (
+            <>
+              <ResultsTable rows={rows} />
+              <Pager page={page} pageSize={PAGE_SIZE} total={total} hrefFor={(target) => href(result, target)} />
+            </>
+          )}
+        </Card>
+      </>
+    );
+  }
+
+  if (view === "listas") {
+    const [lists, counts] = await Promise.all([
+      prisma.contactList.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+      prisma.$queryRaw<Array<{ listId: string; verification: string; total: bigint }>>`
+        SELECT m."listId", c.verification, count(*) AS total
+        FROM "ListMembership" m JOIN "Contact" c ON c.id = m."contactId"
+        GROUP BY m."listId", c.verification`,
+    ]);
+    const of = (listId: string, status?: Verification) =>
+      counts.filter((row) => row.listId === listId && (!status || row.verification === status)).reduce((sum, row) => sum + Number(row.total), 0);
+    return (
+      <>
+        {header}
+        <Card>
+          {lists.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-ink-faint">Todavía no hay listas.</p>
+          ) : (
+            <Table>
+              <thead>
+                <tr>
+                  <Th>Lista</Th>
+                  <Th>Contactos</Th>
+                  <Th>Válidas</Th>
+                  <Th>Dudosas</Th>
+                  <Th>No válidas</Th>
+                  <Th>Sin comprobar</Th>
+                  <Th> </Th>
+                </tr>
+              </thead>
+              <tbody>
+                {lists.map((list) => {
+                  const pending = of(list.id, VERIFICATION.UNKNOWN);
+                  return (
+                    <tr key={list.id} className="hover:bg-surface-2">
+                      <Td>
+                        <Link href={`/contactos?listId=${list.id}`} className="font-medium text-ink hover:text-brand">
+                          {list.name}
+                        </Link>
+                      </Td>
+                      <Td className="tabular-nums">{formatNumber(of(list.id))}</Td>
+                      <Td className="tabular-nums text-success">{formatNumber(of(list.id, VERIFICATION.VALID))}</Td>
+                      <Td className="tabular-nums text-warning">{formatNumber(of(list.id, VERIFICATION.RISKY))}</Td>
+                      <Td className="tabular-nums text-danger">{formatNumber(of(list.id, VERIFICATION.INVALID))}</Td>
+                      <Td className="tabular-nums">{formatNumber(pending)}</Td>
+                      <Td className="text-right">
+                        <VerifyButton pending={pending} listId={list.id} compact />
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+          )}
+        </Card>
+      </>
+    );
+  }
+
+
+  const [months, groups, reasons, recent] = await Promise.all([
+    prisma.$queryRaw<Array<{ month: string; total: bigint }>>`
+      SELECT to_char("verifiedAt", 'YYYY-MM') AS month, count(*) AS total
+      FROM "Contact" WHERE "verifiedAt" >= now() - interval '6 months'
+      GROUP BY 1 ORDER BY 1`,
     prisma.contact.groupBy({ by: ["verification"], _count: { _all: true } }),
     prisma.contact.findMany({
       where: { verification: { in: [VERIFICATION.INVALID, VERIFICATION.RISKY] }, verificationReason: { not: null } },
@@ -47,20 +178,27 @@ export default async function VerificationPage() {
     const key = reasonKey(row.verificationReason ?? "");
     byReason.set(key, (byReason.get(key) ?? 0) + 1);
   }
+  const peak = Math.max(1, ...months.map((row) => Number(row.total)));
   const topReasons = [...byReason.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
 
   return (
     <>
-      <PageHeader
-        title="Verificación"
-        description="Comprueba las direcciones antes de enviar: cada rebote que se evita protege la entrega de todo lo demás."
-        action={<VerifyButton pending={pending} />}
-      />
+      {header}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="p-5">
           <p className="text-xs font-medium text-ink-muted">Direcciones comprobadas</p>
           <p className="mt-1 text-2xl font-medium tabular-nums">{formatNumber(verified)}</p>
+          {months.length > 0 ? (
+            <div className="mt-4 flex h-20 items-end gap-2" role="img" aria-label="Direcciones comprobadas por mes">
+              {months.map((row) => (
+                <div key={row.month} className="flex h-full flex-1 flex-col justify-end" title={`${row.month}: ${formatNumber(Number(row.total))}`}>
+                  <div className="rounded-t bg-brand" style={{ height: `${Math.max(6, (Number(row.total) / peak) * 100)}%` }} />
+                  <span className="mt-1 text-center text-xs text-ink-faint">{row.month.slice(5)}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <p className="mt-3 text-sm text-ink-muted">
             {pending > 0 ? `Quedan ${formatNumber(pending)} sin comprobar.` : "No queda ninguna por comprobar."}
           </p>
@@ -115,40 +253,55 @@ export default async function VerificationPage() {
       </div>
 
       <Card className="mt-4">
-        <CardHeader title="Últimas comprobadas" />
+        <CardHeader
+          title="Últimas comprobadas"
+          action={
+            <Link href="/verificacion?vista=verificaciones" className="text-sm text-brand hover:underline">
+              Ver todas
+            </Link>
+          }
+        />
         {recent.length === 0 ? (
           <p className="px-5 py-6 text-sm text-ink-faint">Todavía no se ha comprobado ninguna dirección.</p>
         ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Dirección</Th>
-                <Th>Resultado</Th>
-                <Th>Motivo</Th>
-                <Th>Comprobada</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {recent.map((contact) => (
-                <tr key={contact.id} className="hover:bg-surface-2">
-                  <Td>
-                    <Link href={`/contactos/${contact.id}`} className="font-medium text-ink hover:text-brand">
-                      {truncate(contact.email, 40)}
-                    </Link>
-                  </Td>
-                  <Td>
-                    <Badge tone={TONES[contact.verification as Verification] ?? "neutral"}>
-                      {VERIFICATION_LABELS[contact.verification as Verification] ?? contact.verification}
-                    </Badge>
-                  </Td>
-                  <Td className="text-ink-muted">{contact.verificationReason ?? "–"}</Td>
-                  <Td className="whitespace-nowrap text-ink-muted">{formatDateTime(contact.verifiedAt)}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+          <ResultsTable rows={recent} />
         )}
       </Card>
     </>
+  );
+}
+
+type Row = { id: string; email: string; verification: string; verificationReason: string | null; verifiedAt: Date | null };
+
+function ResultsTable({ rows }: { rows: Row[] }) {
+  return (
+    <Table>
+      <thead>
+        <tr>
+          <Th>Dirección</Th>
+          <Th>Resultado</Th>
+          <Th>Motivo</Th>
+          <Th>Comprobada</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((contact) => (
+          <tr key={contact.id} className="hover:bg-surface-2">
+            <Td>
+              <Link href={`/contactos/${contact.id}`} className="font-medium text-ink hover:text-brand">
+                {truncate(contact.email, 40)}
+              </Link>
+            </Td>
+            <Td>
+              <Badge tone={TONES[contact.verification as Verification] ?? "neutral"}>
+                {VERIFICATION_LABELS[contact.verification as Verification] ?? contact.verification}
+              </Badge>
+            </Td>
+            <Td className="text-ink-muted">{contact.verificationReason ?? "–"}</Td>
+            <Td className="whitespace-nowrap text-ink-muted">{formatDateTime(contact.verifiedAt)}</Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
   );
 }

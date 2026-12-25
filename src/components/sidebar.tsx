@@ -9,6 +9,7 @@ import {
   IconBolt,
   IconBuilding,
   IconChart,
+  IconChevronDown,
   IconFlame,
   IconGauge,
   IconInbox,
@@ -33,27 +34,36 @@ type NavItem = {
   icon: (props: { className?: string }) => React.ReactNode;
   /** Título del grupo que empieza con esta entrada. */
   group?: string;
+  /** Va dentro del desplegable «Más». */
+  more?: boolean;
+  /** Se llega desde otra pantalla: sale en el buscador, no en el menú. */
+  hidden?: boolean;
 };
 
 export const NAV: readonly NavItem[] = [
   { href: "/panel", label: "Resumen", icon: IconDashboard },
   { href: "/campanas", label: "Campañas", icon: IconMail },
+  { href: "/plantillas", label: "Plantillas", icon: IconTemplate },
   { href: "/contactos", label: "Contactos", icon: IconUsers },
   { href: "/empresas", label: "Empresas", icon: IconBuilding },
-  { href: "/listas", label: "Listas", icon: IconList },
-  { href: "/plantillas", label: "Plantillas", icon: IconTemplate },
-  { href: "/remitentes", label: "Remitentes", icon: IconSend },
-  { href: "/importar", label: "Importar", icon: IconUpload },
-  { href: "/analiticas", label: "Analíticas", icon: IconChart, group: "Resultados" },
-  { href: "/actividad", label: "Actividad", icon: IconActivity },
-  { href: "/correos", label: "Correos enviados", icon: IconInbox },
-  { href: "/eventos", label: "Eventos", icon: IconBolt },
-  { href: "/entregabilidad", label: "Entregabilidad", icon: IconGauge, group: "Entrega" },
+  { href: "/analiticas", label: "Analíticas", icon: IconChart, group: "Productos" },
   { href: "/calentamiento", label: "Calentamiento", icon: IconFlame },
   { href: "/verificacion", label: "Verificación", icon: IconShield },
-  { href: "/herramientas", label: "Herramientas", icon: IconTool },
-  { href: "/ajustes", label: "Ajustes", icon: IconSettings, group: "Cuenta" },
+  { href: "/entregabilidad", label: "Entregabilidad", icon: IconGauge, more: true },
+  { href: "/actividad", label: "Actividad", icon: IconActivity, more: true },
+  { href: "/remitentes", label: "Remitentes", icon: IconSend, more: true },
+  { href: "/correos", label: "Correos enviados", icon: IconInbox, more: true },
+  { href: "/eventos", label: "Eventos", icon: IconBolt, more: true },
+  { href: "/herramientas", label: "Herramientas", icon: IconTool, more: true },
+  { href: "/ajustes", label: "Cuenta", icon: IconSettings, group: "Cuenta" },
+  { href: "/listas", label: "Listas", icon: IconList, hidden: true },
+  { href: "/bajas", label: "Bajas", icon: IconUsers, hidden: true },
+  { href: "/bloqueados", label: "Bloqueados", icon: IconShield, hidden: true },
+  { href: "/importar", label: "Importar", icon: IconUpload, hidden: true },
 ];
+
+/** Pantallas que cuelgan de Contactos: lo mantienen marcado en el menú. */
+const UNDER_CONTACTS = ["/listas", "/bajas", "/bloqueados", "/importar"];
 
 /** El menú de comandos escucha este evento en `window` para abrirse. */
 export const COMMAND_MENU_EVENT = "eture:command-menu";
@@ -68,6 +78,7 @@ export type SidebarUser = {
 export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: number; limit: number } }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const remaining = Math.max(0, quota.limit - quota.sent);
   const percent = quota.limit > 0 ? Math.min(100, (quota.sent / quota.limit) * 100) : 0;
@@ -97,33 +108,60 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
     </div>
   );
 
+  const isActive = (href: string) =>
+    // `/campanas/abc` debe marcar "Campañas", pero `/panel` no debe activarse
+    // desde `/paneles`: de ahí la comprobación del separador.
+    pathname === href ||
+    pathname.startsWith(`${href}/`) ||
+    (href === "/contactos" && UNDER_CONTACTS.some((path) => pathname === path || pathname.startsWith(`${path}/`)));
+
+  const link = (item: NavItem) => {
+    const active = isActive(item.href);
+    const Icon = item.icon;
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => setOpen(false)}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "tap flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+          active ? "bg-surface-3 font-medium text-ink" : "text-ink-muted hover:bg-surface-2 hover:text-ink",
+        )}
+      >
+        <Icon className={active ? "text-brand" : ""} />
+        {item.label}
+      </Link>
+    );
+  };
+
+  const visible = NAV.filter((item) => !item.hidden);
+  const extra = visible.filter((item) => item.more);
+  // Abierto si el usuario lo abrió, o si la pantalla actual está dentro.
+  const showMore = moreOpen || extra.some((item) => isActive(item.href));
+
   const nav = (
     <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3">
-      {NAV.map((item) => {
-        // `/campanas/abc` debe marcar "Campañas", pero `/panel` no debe activarse
-        // desde `/paneles` — de ahí la comprobación del separador.
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        const Icon = item.icon;
-
+      {visible.map((item) => {
+        if (item.more) return null;
         return (
           <React.Fragment key={item.href}>
-            {item.group ? (
-              <p className="px-3 pb-1 pt-4 text-xs font-medium text-ink-faint">{item.group}</p>
+            {item.group === "Cuenta" ? (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={showMore}
+                  onClick={() => setMoreOpen(!showMore)}
+                  className="tap flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                >
+                  <IconChevronDown className={cn("transition-transform", showMore ? "rotate-180" : "")} />
+                  Más
+                </button>
+                {showMore ? extra.map(link) : null}
+              </>
             ) : null}
-          <Link
-            href={item.href}
-            onClick={() => setOpen(false)}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "tap flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-              active
-                ? "bg-surface-3 font-medium text-ink"
-                : "text-ink-muted hover:bg-surface-2 hover:text-ink",
-            )}
-          >
-            <Icon className={active ? "text-brand" : ""} />
-            {item.label}
-          </Link>
+            {item.group ? <p className="px-3 pb-1 pt-4 text-xs font-medium text-ink-faint">{item.group}</p> : null}
+            {link(item)}
           </React.Fragment>
         );
       })}

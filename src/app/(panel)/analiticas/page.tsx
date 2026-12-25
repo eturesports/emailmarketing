@@ -1,26 +1,38 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { RANGES, dailyStats, parseRange, rateSeries, topCampaigns, topContacts, topLinks, totalsOf } from "@/lib/analytics";
 import { formatDate, formatNumber, formatPercent, rate, truncate } from "@/lib/utils";
 import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui";
-import { LineChart, LinkTabs } from "@/components/charts";
+import { LineChart } from "@/components/charts";
+import { AutoSelect } from "@/components/auto-select";
 import { IconChart } from "@/components/icons";
 
 export const metadata: Metadata = { title: "Analíticas" };
 export const dynamic = "force-dynamic";
 
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ rango?: string }> }) {
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ rango?: string; campana?: string; remitente?: string }> }) {
   await requireUser();
-  const range = parseRange((await searchParams).rango);
+  const params = await searchParams;
+  const range = parseRange(params.rango);
+  const [campaignOptions, senderOptions] = await Promise.all([
+    prisma.campaign.findMany({ where: { startedAt: { not: null } }, orderBy: { startedAt: "desc" }, take: 100, select: { id: true, name: true } }),
+    prisma.sender.findMany({ orderBy: { label: "asc" }, select: { id: true, label: true, fromEmail: true } }),
+  ]);
+  // Un valor que no corresponde a nada se ignora, en vez de dejar la página vacía.
+  const filter = {
+    campaignId: campaignOptions.find((entry) => entry.id === params.campana)?.id,
+    senderId: senderOptions.find((entry) => entry.id === params.remitente)?.id,
+  };
   const until = new Date();
   const since = new Date(until.getTime() - range.days * 86_400_000);
 
   const [days, links, contacts, campaigns] = await Promise.all([
-    dailyStats({ since }, until),
-    topLinks(since),
-    topContacts(since),
-    topCampaigns(since),
+    dailyStats({ since, ...filter }, until),
+    topLinks(since, 8, filter),
+    topContacts(since, 8, filter),
+    topCampaigns(since, 8, filter),
   ]);
   const totals = totalsOf(days);
   const labels: [string, string] = [formatDate(since), formatDate(until)];
@@ -44,7 +56,31 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader title="Analíticas" description={`Resultados de los correos enviados del ${labels[0]} al ${labels[1]}.`} />
-      <LinkTabs current={range.key} tabs={RANGES.map((entry) => ({ key: entry.key, label: entry.label, href: `/analiticas?rango=${entry.key}` }))} />
+      <form action="/analiticas" className="mb-6 grid gap-2 sm:grid-cols-3">
+        <AutoSelect name="rango" defaultValue={range.key} aria-label="Periodo">
+          {RANGES.map((entry) => (
+            <option key={entry.key} value={entry.key}>
+              {entry.label}
+            </option>
+          ))}
+        </AutoSelect>
+        <AutoSelect name="campana" defaultValue={filter.campaignId ?? ""} aria-label="Campaña">
+          <option value="">Todas las campañas</option>
+          {campaignOptions.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.name}
+            </option>
+          ))}
+        </AutoSelect>
+        <AutoSelect name="remitente" defaultValue={filter.senderId ?? ""} aria-label="Remitente">
+          <option value="">Todos los remitentes</option>
+          {senderOptions.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.fromEmail}
+            </option>
+          ))}
+        </AutoSelect>
+      </form>
 
       {totals.sent === 0 ? (
         <Card>

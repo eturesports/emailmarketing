@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { PageHeader } from "@/components/ui";
+import { Card, CardHeader, LinkButton, PageHeader } from "@/components/ui";
+import { SignatureForm } from "@/components/signature-form";
 import { SendersManager } from "@/components/senders-manager";
 import { aggregateCapacity, getCapacity } from "@/lib/quota";
 import { transportReadiness } from "@/lib/transport";
-import { hasResendApiKey } from "@/lib/settings";
+import { getTrackingBaseUrl, hasResendApiKey } from "@/lib/settings";
 import { TRANSPORT_LIMITS, type Transport } from "@/lib/constants";
 
 export const metadata: Metadata = { title: "Remitentes" };
 export const dynamic = "force-dynamic";
 
 export default async function SendersPage() {
-  await requireUser();
+  const user = await requireUser();
+  const trackingHost = new URL(await getTrackingBaseUrl()).host;
 
   const [senders, accounts, resendConfigured] = await Promise.all([
     prisma.sender.findMany({
@@ -77,6 +79,28 @@ export default async function SendersPage() {
         totalRemaining={totals.remaining}
         totalLimit={totals.limit}
       />
+
+      <h2 className="mb-3 mt-10 text-base font-medium">Más ajustes</h2>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader title="Firma del correo" description="Se guarda en tu cuenta. Al escribir una campaña, el botón «Firma» la pone donde esté el cursor." />
+          <SignatureForm initial={user.signatureHtml ?? ""} />
+        </Card>
+        <Card>
+          <CardHeader title="Dominio de seguimiento" description="La dirección por la que pasan los enlaces y la imagen que cuenta las aperturas." />
+          <div className="space-y-3 p-5 text-sm text-ink-muted">
+            <p>
+              Los enlaces de vuestras campañas pasan por <strong className="text-ink">{trackingHost}</strong>, un dominio vuestro. Así los
+              filtros de correo ven vuestro nombre y no el de una herramienta compartida con otros remitentes. Se puede cambiar por otro
+              dominio propio en Cuenta.
+            </p>
+            <p>Qué aperturas se cuentan (todas, o sin las de programas automáticos) se decide en Cuenta.</p>
+            <LinkButton href="/ajustes" variant="secondary">
+              Abrir los ajustes de seguimiento
+            </LinkButton>
+          </div>
+        </Card>
+      </div>
     </>
   );
 }

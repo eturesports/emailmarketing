@@ -88,10 +88,18 @@ export function rateSeries(days: DayStats[], part: keyof Omit<DayStats, "day">, 
   return days.map((day) => (day[of] > 0 ? (day[part] / day[of]) * 100 : 0));
 }
 
-export async function topLinks(since: Date, take = 8): Promise<Array<{ url: string; clicks: number }>> {
+type Filter = { campaignId?: string; senderId?: string };
+
+export async function topLinks(since: Date, take = 8, filter: Filter = {}): Promise<Array<{ url: string; clicks: number }>> {
   const rows = await prisma.event.groupBy({
     by: ["url"],
-    where: { type: EVENT_TYPE.CLICK, createdAt: { gte: since }, url: { not: null } },
+    where: {
+      type: EVENT_TYPE.CLICK,
+      createdAt: { gte: since },
+      url: { not: null },
+      ...(filter.campaignId ? { campaignId: filter.campaignId } : {}),
+      ...(filter.senderId ? { recipient: { senderId: filter.senderId } } : {}),
+    },
     _count: { _all: true },
     orderBy: { _count: { url: "desc" } },
     take,
@@ -99,10 +107,15 @@ export async function topLinks(since: Date, take = 8): Promise<Array<{ url: stri
   return rows.map((row) => ({ url: row.url ?? "", clicks: row._count._all }));
 }
 
-export async function topContacts(since: Date, take = 8): Promise<Array<{ id: string; email: string; interactions: number }>> {
+export async function topContacts(since: Date, take = 8, filter: Filter = {}): Promise<Array<{ id: string; email: string; interactions: number }>> {
   const rows = await prisma.recipient.groupBy({
     by: ["contactId"],
-    where: { sentAt: { gte: since }, OR: [{ openCount: { gt: 0 } }, { clickCount: { gt: 0 } }] },
+    where: {
+      sentAt: { gte: since },
+      OR: [{ openCount: { gt: 0 } }, { clickCount: { gt: 0 } }],
+      ...(filter.campaignId ? { campaignId: filter.campaignId } : {}),
+      ...(filter.senderId ? { senderId: filter.senderId } : {}),
+    },
     _sum: { openCount: true, clickCount: true },
   });
   const ranked = rows
@@ -114,11 +127,13 @@ export async function topContacts(since: Date, take = 8): Promise<Array<{ id: st
   return ranked.map((row) => ({ ...row, email: emails.get(row.id) ?? "" }));
 }
 
-export async function topCampaigns(since: Date, take = 8): Promise<Array<{ id: string; name: string; sent: number; openRate: number }>> {
+export async function topCampaigns(since: Date, take = 8, filter: Filter = {}): Promise<Array<{ id: string; name: string; sent: number; openRate: number }>> {
   const rows = await prisma.$queryRaw<Array<{ id: string; name: string; sent: bigint; opened: bigint }>>`
     SELECT c.id, c.name, count(*) AS sent, count(r."firstOpenedAt") AS opened
     FROM "Recipient" r JOIN "Campaign" c ON c.id = r."campaignId"
     WHERE r."sentAt" >= ${since}
+      ${filter.campaignId ? Prisma.sql`AND r."campaignId" = ${filter.campaignId}` : Prisma.empty}
+      ${filter.senderId ? Prisma.sql`AND r."senderId" = ${filter.senderId}` : Prisma.empty}
     GROUP BY c.id, c.name
     ORDER BY count(r."firstOpenedAt")::float / count(*) DESC, count(*) DESC
     LIMIT ${take}`;
