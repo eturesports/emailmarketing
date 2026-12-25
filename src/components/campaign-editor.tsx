@@ -254,17 +254,21 @@ export function CampaignEditor({
   const isScheduled = initial.status === "SCHEDULED";
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <div className="space-y-4 lg:col-span-2">
-        <nav className="flex gap-1 rounded-lg border border-line bg-surface p-1" role="tablist">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="min-w-0 space-y-4 lg:col-span-2">
+        <nav className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1" role="tablist">
           {(["contenido", "destinatarios", "secuencia", "remitentes", "ajustes"] as Tab[]).map((value) => (
             <button
               key={value}
               type="button"
               role="tab"
               aria-selected={tab === value}
-              onClick={() => setTab(value)}
-              className={`flex-1 rounded-md px-3 py-1.5 text-sm capitalize transition-colors ${
+              onClick={(event) => {
+                setTab(value);
+                // En el móvil las cinco pestañas no caben: la elegida se centra.
+                event.currentTarget.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+              }}
+              className={`tap flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm capitalize transition-colors ${
                 tab === value
                   ? "bg-surface-3 font-medium text-ink"
                   : "text-ink-muted hover:text-ink"

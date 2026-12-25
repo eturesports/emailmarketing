@@ -128,7 +128,7 @@ export function LinkTabs({ tabs, current }: { tabs: Array<{ href: string; label:
           href={tab.href}
           aria-current={tab.key === current ? "page" : undefined}
           className={cn(
-            "-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors",
+            "tap -mb-px inline-flex items-center whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors",
             tab.key === current ? "border-brand font-medium text-brand" : "border-transparent text-ink-muted hover:text-ink",
           )}
         >
@@ -143,8 +143,8 @@ export function LinkTabs({ tabs, current }: { tabs: Array<{ href: string; label:
 export function Pager({ page, pageSize, total, hrefFor }: { page: number; pageSize: number; total: number; hrefFor: (page: number) => string }) {
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
-  const link = "rounded-full border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-surface-2";
-  const off = "rounded-full border border-line-soft px-3 py-1.5 text-sm text-ink-faint";
+  const link = "tap inline-flex items-center rounded-full border border-line px-3 py-1.5 text-sm text-ink transition-colors hover:bg-surface-2";
+  const off = "tap inline-flex items-center rounded-full border border-line-soft px-3 py-1.5 text-sm text-ink-faint";
 
   return (
     <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-ink-muted">

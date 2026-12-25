@@ -368,3 +368,42 @@
 .drawer-backdrop {
   animation: backdrop-in 0.2s ease-out;
 }
+
+/*
+ * Móvil (pantallas táctiles).
+ *
+ * - Safari en iPhone amplía la página al tocar un campo con letra de menos de
+ *   16 px, y no vuelve atrás solo: los campos suben a 16 px.
+ * - Un dedo necesita unos 44 px de alto para acertar: botones, pestañas y
+ *   campos llegan ahí (`.tap` marca los que no son <button>).
+ * - La cabecera y el final de la página respetan la isla y la barra de inicio.
+ */
+@media (pointer: coarse) {
+  .field,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .field:not(textarea),
+  .tap,
+  main button:not([role="checkbox"]),
+  main summary {
+    min-height: 44px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-width: 20px;
+    min-height: 20px;
+  }
+}
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+main {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}

@@ -115,7 +115,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
             onClick={() => setOpen(false)}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+              "tap flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
               active
                 ? "bg-surface-3 font-medium text-ink"
                 : "text-ink-muted hover:bg-surface-2 hover:text-ink",
@@ -180,14 +180,14 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
   return (
     <>
       {/* Barra superior en móvil */}
-      <div className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
+      <div className="safe-top sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
         <Wordmark />
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
           aria-label="Abrir menú"
-          className="rounded-md p-2 text-ink-muted hover:bg-surface-2"
+          className="tap flex min-w-11 items-center justify-center rounded-md p-2 text-ink-muted hover:bg-surface-2"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
             {open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
@@ -203,7 +203,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
             className="absolute inset-0 bg-ink/40"
             onClick={() => setOpen(false)}
           />
-          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-line bg-surface pt-4">
+          <aside className="safe-top absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto overscroll-contain border-r border-line bg-surface pb-[env(safe-area-inset-bottom)] [&>nav]:flex-none [&>nav]:overflow-visible">
             <div className="px-4 pb-4">
               <Wordmark />
             </div>

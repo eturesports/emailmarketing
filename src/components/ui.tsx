@@ -9,7 +9,7 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "success";
 type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,scale] duration-200 ease-(--ease-standard) active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap";
+  "tap inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,scale] duration-200 ease-(--ease-standard) active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary: "btn-fill text-white",
