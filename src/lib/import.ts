@@ -315,7 +315,7 @@ export function contactsToCsv(
   return lines.join("\n");
 }
 
-function csvCell(value: string): string {
+export function csvCell(value: string): string {
   // Prefijo defensivo contra la inyección de fórmulas al abrir el CSV en Excel:
   // una celda que empiece por = + - @ se ejecutaría como fórmula.
   const guarded = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;

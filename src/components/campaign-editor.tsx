@@ -7,6 +7,8 @@ import { IconEye, IconSend, IconTrash } from "./icons";
 import { MERGE_FIELDS } from "@/lib/constants";
 import { SequenceEditor, type SequenceStepView } from "./sequence-editor";
 import { formatNumber } from "@/lib/utils";
+import type { Autopilot } from "@/lib/autopilot";
+import { AutopilotEditor } from "./autopilot-editor";
 
 export type EditableCampaign = {
   id: string;
@@ -20,6 +22,7 @@ export type EditableCampaign = {
   trackClicks: boolean;
   includeUnsubscribe: boolean;
   businessHoursOnly: boolean;
+  autopilot: Autopilot | null;
   sendRatePerHour: number;
   status: string;
   scheduledAt: string | null;
@@ -184,6 +187,7 @@ export function CampaignEditor({
         trackClicks: campaign.trackClicks,
         includeUnsubscribe: campaign.includeUnsubscribe,
         businessHoursOnly: campaign.businessHoursOnly,
+        autopilot: campaign.autopilot,
         sendRatePerHour: campaign.sendRatePerHour,
         listIds: campaign.listIds,
         viewIds: campaign.viewIds,
@@ -592,19 +596,30 @@ export function CampaignEditor({
                   value={String(campaign.sendRatePerHour)}
                   onChange={(event) => update("sendRatePerHour", Number(event.target.value))}
                 >
-                  <option value="60">Lento — 60 correos/hora</option>
-                  <option value="150">Moderado — 150 correos/hora</option>
-                  <option value="300">Normal — 300 correos/hora</option>
-                  <option value="600">Rápido — 600 correos/hora</option>
-                  <option value="1200">Muy rápido — 1.200 correos/hora</option>
-                  <option value="2500">Intensivo — 2.500 correos/hora</option>
-                  <option value="5000">Masivo — 5.000 correos/hora</option>
+                  <option value="60">Lento: 60 correos/hora</option>
+                  <option value="150">Moderado: 150 correos/hora</option>
+                  <option value="300">Normal: 300 correos/hora</option>
+                  <option value="600">Rápido: 600 correos/hora</option>
+                  <option value="1200">Muy rápido: 1.200 correos/hora</option>
+                  <option value="2500">Intensivo: 2.500 correos/hora</option>
+                  <option value="5000">Masivo: 5.000 correos/hora</option>
                 </Select>
                 <p className="mt-1 text-xs text-ink-faint">
                   Ritmo conjunto de todas las cuentas de la campaña. Enviar despacio mejora la entregabilidad; los
                   ritmos altos sólo tienen sentido si el grupo de remitentes es amplio.
                 </p>
               </div>
+
+              <AutopilotEditor
+                businessHoursOnly={campaign.businessHoursOnly}
+                autopilot={campaign.autopilot}
+                ratePerHour={campaign.sendRatePerHour}
+                recipients={campaign.totalRecipients || reach}
+                onChange={(next) => {
+                  setCampaign((current) => ({ ...current, ...next }));
+                  setDirty(true);
+                }}
+              />
 
               <div className="space-y-2.5 border-t border-line pt-4">
                 <Checkbox
@@ -618,12 +633,6 @@ export function CampaignEditor({
                   description="Los enlaces pasan por un redirector para poder contarlos."
                   checked={campaign.trackClicks}
                   onChange={(event) => update("trackClicks", event.target.checked)}
-                />
-                <Checkbox
-                  label="Sólo en horario de Estados Unidos"
-                  description="De lunes a viernes, de 10:00 a 18:00 de Nueva York. Fuera de esas horas la campaña espera."
-                  checked={campaign.businessHoursOnly}
-                  onChange={(event) => update("businessHoursOnly", event.target.checked)}
                 />
                 <Checkbox
                   label="Incluir pie con dirección y enlace de baja"

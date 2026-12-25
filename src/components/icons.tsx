@@ -201,3 +201,54 @@ export const IconGoogle = ({ size = 18, ...props }: React.SVGProps<SVGSVGElement
     />
   </svg>
 );
+
+export const IconChart = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 20V10M10 20V4M16 20v-7M21 20H3" />
+  </Icon>
+);
+
+export const IconActivity = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M3 12h4l3-8 4 16 3-8h4" />
+  </Icon>
+);
+
+export const IconShield = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M12 3 4.5 6v5.5c0 4.5 3 8 7.5 9.5 4.5-1.5 7.5-5 7.5-9.5V6z" />
+    <path d="m9 12 2.2 2.2L15.5 10" />
+  </Icon>
+);
+
+export const IconFlame = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5.5 1.5 1.5 2 2 2 0-3 0-5.5 1-8z" />
+  </Icon>
+);
+
+export const IconBolt = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M13 3 5 13.5h6L10 21l8-10.5h-6z" />
+  </Icon>
+);
+
+export const IconInbox = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M3 13.5 5.5 5h13L21 13.5V19H3z" />
+    <path d="M3 13.5h5l1 2.5h6l1-2.5h5" />
+  </Icon>
+);
+
+export const IconGauge = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 17a8.5 8.5 0 1 1 16 0" />
+    <path d="m12 14 4-5" />
+  </Icon>
+);
+
+export const IconTool = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M14.5 6a4 4 0 0 0 5 5L11 19.5a2.5 2.5 0 0 1-3.5-3.5L16 7.5" />
+  </Icon>
+);

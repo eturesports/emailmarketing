@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
+import { ContactTabs } from "@/components/contact-tabs";
 import { ContactsTable, NewContactForm } from "@/components/contacts-table";
 import { contactOrderBy, contactWhere } from "@/lib/contact-filter";
 import { hasConsent } from "@/lib/consent";
@@ -55,6 +56,7 @@ export default async function ContactsPage({
         description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification || consent || companyId || conditions.length ? "que coinciden con el filtro" : "en la base de datos"}.`}
         action={<NewContactForm lists={lists} />}
       />
+      <ContactTabs current={status === "UNSUBSCRIBED" ? "bajas" : "todos"} />
 
       <ContactsTable
         contacts={contacts.map((contact) => ({

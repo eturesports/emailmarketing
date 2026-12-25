@@ -25,13 +25,13 @@ import {
   pause,
   pickSlot,
   renderForContact,
+  sendWindow,
   type ProcessResult,
   type QueuedMessage,
   type Slot,
 } from "./campaign-core";
 import { processResendCampaign, settleLeftoverBatches } from "./resend-campaign";
 import { CONSENT_FILTER, SKIP_REASON, canReceive, hasConsent } from "./consent";
-import { isWithinWindow, nextWindowStart } from "./send-window";
 import { withWorkerLock } from "./lock";
 import { formatDateTime } from "./utils";
 import { VERIFICATION } from "./verify";
@@ -363,13 +363,11 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
     return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "auth", message: MIXED_SENDERS_MESSAGE };
   }
 
-  const outsideHours = campaign.businessHoursOnly && !isWithinWindow();
-  if (resendCount > 0) return processResendCampaign(campaign, senders, { deadline, outsideHours });
+  const window = await sendWindow(campaign);
+  const closed = window.open ? null : window.message;
+  if (resendCount > 0) return processResendCampaign(campaign, senders, { deadline, closed });
 
-  if (outsideHours) {
-    const message = `Fuera del horario de Estados Unidos. Sigue el ${formatDateTime(nextWindowStart())}.`;
-    return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "window", message };
-  }
+  if (closed) return { campaignId, processed: 0, sent: 0, failed: 0, stopped: "window", message: closed };
 
   const identity = await getMailIdentity();
   if (!identity.address) {

@@ -6,6 +6,9 @@ import { prepareHtmlForSend, type MailIdentity } from "./tracking";
 import type { SendContext, SenderWithUser } from "./transport";
 import type { SenderCapacity } from "./quota";
 import { env } from "./env";
+import { dayStart, isOpen, nextOpening, parseAutopilot } from "./autopilot";
+import { isWithinWindow, nextWindowStart } from "./send-window";
+import { formatDateTime } from "./utils";
 
 /**
  * Piezas comunes a las dos formas de vaciar la cola: de uno en uno por Google
@@ -48,7 +51,42 @@ export async function allowanceForThisPass(campaign: Campaign, batchSize: number
     where: { campaignId: campaign.id, status: RECIPIENT_STATUS.SENT, sentAt: { gte: oneHourAgo } },
   });
 
-  return Math.max(0, Math.min(batchSize, campaign.sendRatePerHour - sentLastHour));
+  const byRate = Math.min(batchSize, campaign.sendRatePerHour - sentLastHour);
+  const today = await leftToday(campaign);
+  return Math.max(0, today === null ? byRate : Math.min(byRate, today));
+}
+
+/** Correos que le quedan hoy a la campaña según su tope diario; null si no tiene. */
+export async function leftToday(campaign: Campaign): Promise<number | null> {
+  const schedule = parseAutopilot(campaign.autopilot);
+  if (!schedule?.maxPerDay) return null;
+  const sentToday = await prisma.recipient.count({
+    where: { campaignId: campaign.id, sentAt: { gte: dayStart(schedule) } },
+  });
+  return Math.max(0, schedule.maxPerDay - sentToday);
+}
+
+/**
+ * Si la campaña puede enviar ahora según su horario, y si no, por qué y hasta
+ * cuándo espera. El piloto automático manda sobre el horario fijo.
+ */
+export async function sendWindow(campaign: Campaign): Promise<{ open: true } | { open: false; message: string }> {
+  const schedule = parseAutopilot(campaign.autopilot);
+  if (!schedule) {
+    if (!campaign.businessHoursOnly || isWithinWindow()) return { open: true };
+    return { open: false, message: `Fuera del horario de Estados Unidos. Sigue el ${formatDateTime(nextWindowStart())}.` };
+  }
+  if (!isOpen(schedule)) {
+    return { open: false, message: `Fuera del horario de la campaña. Sigue el ${formatDateTime(nextOpening(schedule))}.` };
+  }
+  if ((await leftToday(campaign)) === 0) {
+    const tomorrow = nextOpening(schedule, new Date(dayStart(schedule).getTime() + 25 * 3_600_000));
+    return {
+      open: false,
+      message: `Tope de ${schedule.maxPerDay} correos al día de la campaña alcanzado. Sigue el ${formatDateTime(tomorrow)}.`,
+    };
+  }
+  return { open: true };
 }
 
 // --- Renderizado -------------------------------------------------------------

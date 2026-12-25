@@ -2,10 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Wordmark } from "./logo";
 import {
+  IconActivity,
+  IconBolt,
   IconBuilding,
+  IconChart,
+  IconFlame,
+  IconGauge,
+  IconInbox,
+  IconShield,
+  IconTool,
   IconDashboard,
   IconList,
   IconLogout,
@@ -19,7 +27,15 @@ import {
 } from "./icons";
 import { cn, initials } from "@/lib/utils";
 
-export const NAV = [
+type NavItem = {
+  href: string;
+  label: string;
+  icon: (props: { className?: string }) => React.ReactNode;
+  /** Título del grupo que empieza con esta entrada. */
+  group?: string;
+};
+
+export const NAV: readonly NavItem[] = [
   { href: "/panel", label: "Resumen", icon: IconDashboard },
   { href: "/campanas", label: "Campañas", icon: IconMail },
   { href: "/contactos", label: "Contactos", icon: IconUsers },
@@ -28,8 +44,16 @@ export const NAV = [
   { href: "/plantillas", label: "Plantillas", icon: IconTemplate },
   { href: "/remitentes", label: "Remitentes", icon: IconSend },
   { href: "/importar", label: "Importar", icon: IconUpload },
-  { href: "/ajustes", label: "Ajustes", icon: IconSettings },
-] as const;
+  { href: "/analiticas", label: "Analíticas", icon: IconChart, group: "Resultados" },
+  { href: "/actividad", label: "Actividad", icon: IconActivity },
+  { href: "/correos", label: "Correos enviados", icon: IconInbox },
+  { href: "/eventos", label: "Eventos", icon: IconBolt },
+  { href: "/entregabilidad", label: "Entregabilidad", icon: IconGauge, group: "Entrega" },
+  { href: "/calentamiento", label: "Calentamiento", icon: IconFlame },
+  { href: "/verificacion", label: "Verificación", icon: IconShield },
+  { href: "/herramientas", label: "Herramientas", icon: IconTool },
+  { href: "/ajustes", label: "Ajustes", icon: IconSettings, group: "Cuenta" },
+];
 
 /** El menú de comandos escucha este evento en `window` para abrirse. */
 export const COMMAND_MENU_EVENT = "eture:command-menu";
@@ -74,7 +98,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
   );
 
   const nav = (
-    <nav className="flex flex-1 flex-col gap-0.5 px-3">
+    <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3">
       {NAV.map((item) => {
         // `/campanas/abc` debe marcar "Campañas", pero `/panel` no debe activarse
         // desde `/paneles` — de ahí la comprobación del separador.
@@ -82,8 +106,11 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
         const Icon = item.icon;
 
         return (
+          <React.Fragment key={item.href}>
+            {item.group ? (
+              <p className="px-3 pb-1 pt-4 text-xs font-medium text-ink-faint">{item.group}</p>
+            ) : null}
           <Link
-            key={item.href}
             href={item.href}
             onClick={() => setOpen(false)}
             aria-current={active ? "page" : undefined}
@@ -97,6 +124,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
             <Icon className={active ? "text-brand" : ""} />
             {item.label}
           </Link>
+          </React.Fragment>
         );
       })}
     </nav>

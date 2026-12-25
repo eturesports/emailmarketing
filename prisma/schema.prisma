@@ -307,6 +307,8 @@ model Campaign {
 
   /// Enviar sólo en horario laboral de Estados Unidos (ver lib/send-window.ts).
   businessHoursOnly Boolean @default(true)
+  /// Horario propio (días, horas, zona y tope diario). Si existe, manda sobre businessHoursOnly.
+  autopilot       Json?
 
   scheduledAt     DateTime?
   sendRatePerHour Int       @default(300)

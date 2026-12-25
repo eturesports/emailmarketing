@@ -23,7 +23,6 @@ import {
   type ResendPayload,
 } from "./resend";
 import { getSafetyStatus } from "./safety";
-import { nextWindowStart } from "./send-window";
 import { getMailIdentity, getResendApiKey, getTrackingBaseUrl } from "./settings";
 import { oneClickUnsubscribeUrl } from "./tracking";
 import { transportReadiness, type SenderWithUser } from "./transport";
@@ -87,7 +86,7 @@ class Pass {
 export async function processResendCampaign(
   campaign: Campaign,
   senders: SenderWithUser[],
-  options: { deadline: number; outsideHours: boolean },
+  options: { deadline: number; closed: string | null },
 ): Promise<ProcessResult> {
   const campaignId = campaign.id;
   const empty = { campaignId, processed: 0, sent: 0, failed: 0 };
@@ -131,13 +130,7 @@ export async function processResendCampaign(
   const settled = await settleOpenBatches(pass);
   if (settled.kind === "stop") return finish(settled);
 
-  if (options.outsideHours) {
-    return finish({
-      kind: "stop",
-      stopped: "window",
-      message: `Fuera del horario de Estados Unidos. Sigue el ${formatDateTime(nextWindowStart())}.`,
-    });
-  }
+  if (options.closed) return finish({ kind: "stop", stopped: "window", message: options.closed });
 
   const [trackingBase, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
   if (!identity.address) {

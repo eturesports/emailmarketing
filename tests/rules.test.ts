@@ -232,3 +232,108 @@ test("importar: revisar 40.000 filas es cosa de un momento", async () => {
   assert.equal(summary.ready, 39_000);
   assert.ok(performance.now() - started < 1000);
 });
+
+test("seguimiento: los filtros de correo no cuentan como una persona", async () => {
+  const { countsAsHuman, parseTrackingMode } = await import("../src/lib/tracking-filter");
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+  assert.equal(parseTrackingMode(null), "flexible");
+  assert.equal(parseTrackingMode("raro"), "flexible");
+  assert.equal(countsAsHuman("all", "Barracuda Sentinel", 1), true);
+  assert.equal(countsAsHuman("flexible", "Barracuda Sentinel (EE)", 300), false);
+  assert.equal(countsAsHuman("flexible", "python-requests/2.31", 300), false);
+  assert.equal(countsAsHuman("flexible", chrome, 2), true);
+  assert.equal(countsAsHuman("flexible", null, 2), true);
+  assert.equal(countsAsHuman("strict", chrome, 2), false, "en el primer minuto es el filtro, no la persona");
+  assert.equal(countsAsHuman("strict", chrome, 600), true);
+  assert.equal(countsAsHuman("strict", null, 600), false);
+});
+
+test("entregabilidad: el diagnóstico sale de lo que dice el DNS", async () => {
+  const { diagnose, deliverabilityScore, organizationDomain, dmarcPolicy } = await import("../src/lib/deliverability");
+  assert.equal(organizationDomain("programs.example.com"), "example.com");
+  assert.equal(organizationDomain("mail.example.co.uk"), "example.co.uk");
+  assert.equal(dmarcPolicy("v=DMARC1; p=quarantine; rua=mailto:a@b.c"), "quarantine");
+
+  const good = { mx: ["mx.example.com"], spf: "v=spf1 include:x ~all", dkimSelector: "resend", dmarc: "v=DMARC1; p=reject", bimi: null, blocklists: [] };
+  const state = (checks: Array<{ id: string; state: string }>, id: string) => checks.find((check) => check.id === id)?.state;
+
+  const fine = diagnose("ana@example.com", good);
+  assert.deepEqual(["spf", "dkim", "dmarc", "blocklist", "role"].map((id) => state(fine, id)), ["ok", "ok", "ok", "ok", "ok"]);
+  assert.equal(state(fine, "bimi"), "warn");
+  assert.ok(deliverabilityScore(fine) >= 95);
+
+  const bad = diagnose("info@gmail.com", { ...good, spf: null, dkimSelector: null, dmarc: "v=DMARC1; p=none", blocklists: ["SURBL"] });
+  assert.deepEqual(["spf", "dkim", "dmarc", "blocklist", "role", "free"].map((id) => state(bad, id)), ["fail", "fail", "warn", "fail", "warn", "fail"]);
+  assert.equal(bad[0].state, "fail", "lo grave va primero");
+  assert.ok(deliverabilityScore(bad) < 20);
+
+  // Lo que no se pudo consultar no se da ni por bueno ni por malo.
+  const blind = diagnose("ana@example.com", { mx: null, spf: undefined, dkimSelector: undefined, dmarc: undefined, bimi: undefined, blocklists: null });
+  assert.deepEqual(["spf", "dkim", "dmarc", "blocklist", "mx"].map((id) => state(blind, id)), Array(5).fill("unknown"));
+  assert.equal(deliverabilityScore(blind), 100);
+  // Muchos rebotes bajan la nota aunque el DNS esté perfecto.
+  assert.ok(deliverabilityScore(fine, { sent: 1000, bounced: 80, complained: 0 }) < deliverabilityScore(fine));
+});
+
+test("herramientas: spam, asunto, duplicados, texto y tamaño", async () => {
+  const tools = await import("../src/lib/email-tools");
+  assert.equal(tools.checkSpam("Hola Ana, te escribo por el showcase de marzo.").score, 0);
+  const spam = tools.checkSpam("ACT NOW!!! FREE MONEY guaranteed, click here!!!");
+  assert.ok(spam.score >= 50 && spam.words.some((entry) => entry.word === "act now"));
+
+  assert.ok(tools.testSubject("Coach {{firstName}}, your invitation to Madrid").score >= 90);
+  assert.ok(tools.testSubject("URGENT!!! FREE MONEY ACT NOW").score < 50);
+  assert.equal(tools.testSubject("  ").score, 0);
+
+  const list = tools.dedupeEmails("Ana@X.com, ana@x.com\n<luis@y.org>; no-es-correo");
+  assert.deepEqual([list.unique, list.duplicates, list.invalid], [["ana@x.com", "luis@y.org"], 1, ["no-es-correo"]]);
+
+  assert.equal(
+    tools.htmlToText('<style>p{}</style><p>Hola&nbsp;<b>Ana</b></p><p>Mira <a href="https://x.com/a">esto</a><br>y &amp; ya</p>'),
+    "Hola Ana\n\nMira esto (https://x.com/a)\ny & ya",
+  );
+  assert.equal(tools.emailSize("a".repeat(200_000)).clipped, true);
+  assert.equal(tools.emailSize("<p>ñ</p>").bytes, 9);
+  assert.equal(tools.mailtoLink({ to: "a@b.c", subject: "Hola ahí", body: "" }), "mailto:a@b.c?subject=Hola%20ah%C3%AD");
+});
+
+test("analíticas: un día sin envíos también sale, a cero", async () => {
+  const { fillDays, rateSeries, totalsOf } = await import("../src/lib/analytics");
+  const days = fillDays(
+    [{ day: "2026-12-02", sent: 10, opened: 5, clicked: 2, bounced: 1, unsubscribed: 0 }],
+    new Date("2026-12-01T08:00:00Z"),
+    new Date("2026-12-03T09:00:00Z"),
+  );
+  assert.deepEqual(days.map((day) => [day.day, day.sent]), [["2026-12-01", 0], ["2026-12-02", 10], ["2026-12-03", 0]]);
+  assert.deepEqual(rateSeries(days, "opened"), [0, 50, 0]);
+  assert.deepEqual(rateSeries(days, "clicked", "opened"), [0, 40, 0]);
+  assert.equal(totalsOf(days).bounced, 1);
+});
+
+test("piloto automático: horario, próxima apertura y estimación", async () => {
+  const { autopilotSchema, defaultAutopilot, dayStart, estimateDays, isOpen, nextOpening, parseAutopilot } = await import("../src/lib/autopilot");
+  const schedule = defaultAutopilot(); // lunes a viernes, 10 a 18, Nueva York
+  // 25 dic 2026 es viernes. En invierno Nueva York va 5 h por detrás de UTC.
+  assert.equal(isOpen(schedule, new Date("2026-12-25T15:00:00Z")), true);
+  assert.equal(isOpen(schedule, new Date("2026-12-25T14:59:00Z")), false);
+  assert.equal(isOpen(schedule, new Date("2026-12-25T23:00:00Z")), false);
+  assert.equal(isOpen(schedule, new Date("2026-12-26T16:00:00Z")), false, "sábado");
+  assert.equal(nextOpening(schedule, new Date("2026-12-25T23:10:00Z")).toISOString(), "2026-12-28T15:00:00.000Z");
+  assert.equal(dayStart(schedule, new Date("2026-12-25T15:30:20Z")).toISOString(), "2026-12-25T05:00:00.000Z");
+
+  const madrid = { ...schedule, timezone: "Europe/Madrid", days: schedule.days.map((day, index) => ({ ...day, on: index === 6, from: 9, to: 11 })) };
+  assert.equal(isOpen(madrid, new Date("2026-12-27T08:30:00Z")), true, "domingo a las 9:30 de Madrid");
+  assert.equal(nextOpening(madrid, new Date("2026-12-27T10:00:00Z")).toISOString(), "2027-01-03T08:00:00.000Z");
+
+  // 8 h al día a 300/h son 2.400; con tope de 500, cinco días por semana.
+  assert.equal(estimateDays(2400, schedule, 300), 1);
+  assert.equal(estimateDays(2401, schedule, 300), 2);
+  assert.equal(estimateDays(3000, { ...schedule, maxPerDay: 500 }, 300), 8, "cinco días, el fin de semana y uno más");
+  assert.equal(estimateDays(0, schedule, 300), 0);
+
+  assert.equal(parseAutopilot(null), null);
+  assert.equal(parseAutopilot({ ...schedule, timezone: "Mars/Olympus" }), null);
+  assert.equal(autopilotSchema.safeParse({ ...schedule, days: schedule.days.map((day) => ({ ...day, on: false })) }).success, false);
+  assert.equal(autopilotSchema.safeParse({ ...schedule, days: schedule.days.map((day) => ({ ...day, from: 18, to: 10 })) }).success, false);
+  assert.deepEqual(parseAutopilot(JSON.parse(JSON.stringify(schedule))), schedule);
+});

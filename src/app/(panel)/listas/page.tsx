@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
+import { ContactTabs } from "@/components/contact-tabs";
 import { ListsManager } from "@/components/lists-manager";
 
 export const metadata: Metadata = { title: "Listas" };
@@ -21,6 +22,7 @@ export default async function ListsPage() {
         title="Listas"
         description="Agrupa contactos para segmentar tus campañas: prensa, patrocinadores, comunidad…"
       />
+      <ContactTabs current="listas" />
 
       <ListsManager
         lists={lists.map((list) => ({

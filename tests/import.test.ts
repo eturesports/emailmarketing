@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import * as XLSX from "xlsx";
 import { createCampaign, prisma, reset } from "./helpers";
+import { Prisma } from "@prisma/client";
 import { guessMapping, parseSpreadsheet } from "../src/lib/spreadsheet";
 
 import { runImport, buildSampleCsv } from "../src/lib/import";
@@ -199,4 +200,102 @@ test("segmentos: una campaña envía a quien cumple la vista, sólo con permiso 
   assert.deepEqual([await buildQueue(campaign.id).then((r) => r.total), await queued()], [2, []]);
   await prisma.campaignList.deleteMany({ where: { campaignId: campaign.id } });
   assert.equal((await buildQueue(campaign.id)).total, 0);
+});
+
+test("resultados: actividad, correos y eventos salen de lo que pasó de verdad", async () => {
+  const { dailyStats, topLinks, topContacts, topCampaigns } = await import("../src/lib/analytics");
+  const { activityWhere, emailWhere, describeEvent } = await import("../src/lib/mail-log");
+  const { campaign } = await createCampaign(4);
+  const contacts = await prisma.contact.findMany({ orderBy: { email: "asc" } });
+  const sentAt = new Date(Date.now() - 3_600_000);
+  const rows = [
+    { openCount: 2, clickCount: 1, firstOpenedAt: sentAt, lastOpenedAt: sentAt, firstClickedAt: sentAt },
+    { openCount: 1, firstOpenedAt: sentAt, lastOpenedAt: sentAt },
+    { bouncedAt: sentAt },
+    { status: "PENDING", sentAt: null },
+  ];
+  await prisma.recipient.createMany({
+    data: rows.map((row, index) => ({ campaignId: campaign.id, contactId: contacts[index].id, status: "SENT", sentAt, ...row })),
+  });
+  await prisma.event.create({ data: { type: "CLICK", campaignId: campaign.id, contactId: contacts[0].id, url: "https://eturesports.com/showcase" } });
+
+  const since = new Date(Date.now() - 7 * 86_400_000);
+  const days = await dailyStats({ since });
+  const today = days[days.length - 1];
+  assert.deepEqual([days.length, today.sent, today.opened, today.clicked, today.bounced], [8, 3, 2, 1, 1]);
+  assert.deepEqual(await topLinks(since), [{ url: "https://eturesports.com/showcase", clicks: 1 }]);
+  assert.deepEqual((await topContacts(since)).map((row) => [row.email, row.interactions]), [[contacts[0].email, 3], [contacts[1].email, 1]]);
+  assert.equal(Math.round((await topCampaigns(since))[0].openRate), 67);
+
+  const count = (where: object) => prisma.recipient.count({ where });
+  assert.deepEqual(
+    await Promise.all([count(activityWhere("todo")), count(activityWhere("clics")), count(activityWhere("bajas"))]),
+    [2, 1, 0],
+  );
+  assert.deepEqual(
+    await Promise.all([count(emailWhere("todos")), count(emailWhere("rebotados")), count(emailWhere("cola")), count(emailWhere("todos", contacts[1].email.slice(0, 6).toUpperCase()))]),
+    [4, 1, 1, 1],
+  );
+  assert.equal(describeEvent({ type: "OPEN", url: null, meta: null }, "a@b.c"), "a@b.c ha abierto un correo");
+});
+
+test("seguimiento: en modo flexible un filtro de correo no cuenta como apertura", async () => {
+  const settings = await import("../src/lib/settings");
+  const { GET } = await import("../src/app/api/track/o/[id]/route");
+  const { NextRequest } = await import("next/server");
+  const { campaign } = await createCampaign(1);
+  const contact = await prisma.contact.findFirstOrThrow();
+  const recipient = await prisma.recipient.create({
+    data: { campaignId: campaign.id, contactId: contact.id, status: "SENT", sentAt: new Date(Date.now() - 600_000) },
+  });
+  const open = (userAgent: string) =>
+    GET(new NextRequest(`http://localhost/api/track/o/${recipient.trackingId}.gif`, { headers: { "user-agent": userAgent } }), {
+      params: Promise.resolve({ id: `${recipient.trackingId}.gif` }),
+    });
+  const opens = async () => (await prisma.recipient.findUniqueOrThrow({ where: { id: recipient.id } })).openCount;
+
+  assert.equal((await open("Barracuda Link Scanner")).headers.get("content-type"), "image/gif", "el píxel se sirve siempre");
+  assert.equal(await opens(), 0);
+  await open("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15");
+  assert.equal(await opens(), 1);
+  await settings.setTrackingMode("all");
+  await open("Barracuda Link Scanner");
+  assert.equal(await opens(), 2);
+});
+
+test("bloqueados: una dirección añadida a mano da de baja al contacto y no se repite", async () => {
+  const { dedupeEmails } = await import("../src/lib/email-tools");
+  const { suppressionFor } = await import("../src/lib/suppression");
+  await prisma.contact.create({ data: { email: "fuera@x.test" } });
+  const { unique } = dedupeEmails("Fuera@x.test, fuera@x.test, nueva@x.test");
+  await prisma.suppression.createMany({ data: unique.map((email) => ({ email, status: "UNSUBSCRIBED" })), skipDuplicates: true });
+  assert.equal(await suppressionFor("nueva@x.test"), "UNSUBSCRIBED");
+  assert.equal(await prisma.suppression.count(), 2);
+});
+
+test("piloto automático: fuera de horario la campaña espera, y el tope diario la frena", async () => {
+  const { sendWindow, allowanceForThisPass } = await import("../src/lib/campaign-core");
+  const { defaultAutopilot } = await import("../src/lib/autopilot");
+  const { campaign } = await createCampaign(5);
+  const always = { ...defaultAutopilot(), days: defaultAutopilot().days.map(() => ({ on: true, from: 0, to: 24 })) };
+  const set = (autopilot: object | null, businessHoursOnly = false) =>
+    prisma.campaign.update({ where: { id: campaign.id }, data: { autopilot: autopilot ?? Prisma.DbNull, businessHoursOnly } });
+
+  assert.deepEqual(await sendWindow(await set(null)), { open: true });
+  assert.deepEqual(await sendWindow(await set(always, true)), { open: true }, "el piloto manda sobre el horario fijo");
+
+  // Un horario que nunca coincide con ahora: sólo el día de la semana que no es hoy (en Nueva York).
+  const today = (new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" })).getDay() + 6) % 7;
+  const closed = { ...always, days: always.days.map((day, index) => ({ ...day, on: index === (today + 3) % 7 })) };
+  const waiting = await sendWindow(await set(closed));
+  assert.equal(waiting.open, false);
+  assert.match(waiting.open ? "" : waiting.message, /^Fuera del horario de la campaña\. Sigue el /);
+
+  const capped = await set({ ...always, maxPerDay: 2 });
+  assert.equal(await allowanceForThisPass(capped, 50), 2);
+  const contacts = await prisma.contact.findMany({ take: 2 });
+  await prisma.recipient.createMany({ data: contacts.map((contact) => ({ campaignId: campaign.id, contactId: contact.id, status: "SENT", sentAt: new Date() })) });
+  assert.equal(await allowanceForThisPass(capped, 50), 0);
+  const full = await sendWindow(capped);
+  assert.match(full.open ? "" : full.message, /^Tope de 2 correos al día de la campaña alcanzado/);
 });

@@ -1,5 +1,7 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { autopilotSchema } from "@/lib/autopilot";
 import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
@@ -20,6 +22,8 @@ const schema = z.object({
   includeUnsubscribe: z.boolean().optional(),
   businessHoursOnly: z.boolean().optional(),
   sendRatePerHour: z.number().int().min(10).max(20000).optional(),
+  /** Horario propio; null lo quita y vuelve al horario fijo. */
+  autopilot: autopilotSchema.nullable().optional(),
   listIds: z.array(z.string()).optional(),
   /** Vistas guardadas de contactos que hacen de segmento. */
   viewIds: z.array(z.string()).optional(),
@@ -41,7 +45,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (!campaign) throw new ApiError(404, "La campaña no existe.");
 
     const parsed = schema.safeParse(await request.json());
-    if (!parsed.success) throw new ApiError(400, "Datos no válidos.");
+    if (!parsed.success) throw new ApiError(400, parsed.error.issues.find((issue) => issue.path[0] === "autopilot")?.message ?? "Datos no válidos.");
 
     const { listIds, viewIds, senderIds, ...fields } = parsed.data;
 
@@ -88,7 +92,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       await buildQueue(id);
     }
 
-    const updated = await prisma.campaign.update({ where: { id }, data: fields });
+    const { autopilot, ...rest } = fields;
+    const updated = await prisma.campaign.update({
+      where: { id },
+      data: { ...rest, ...(autopilot === undefined ? {} : { autopilot: autopilot ?? Prisma.DbNull }) },
+    });
     return { campaign: updated };
   });
 }

@@ -278,6 +278,7 @@ export const SETTING_KEYS = {
   MAIL_ADDRESS: "mail.address",
   TRACKING_DOMAIN: "tracking.domain",
   TRACKING_VERIFIED_AT: "tracking.verifiedAt",
+  TRACKING_MODE: "tracking.mode",
 } as const;
 
 /**

@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { encrypt, tryDecrypt } from "./crypto";
 import { RESEND_DEFAULT_DAILY_LIMIT, RESEND_DEFAULT_MONTHLY_LIMIT, SETTING_KEYS } from "./constants";
 import { env } from "./env";
+import { parseTrackingMode, type TrackingMode } from "./tracking-filter";
 
 /**
  * Configuración a nivel de organización (tabla `Setting`).
@@ -221,4 +222,14 @@ export async function getSafetyResetAt(): Promise<Date | null> {
 
 export async function resetSafety(at = new Date()): Promise<void> {
   await write(SETTING_KEYS.SAFETY_RESET_AT, at.toISOString());
+}
+
+// --- Qué aperturas y clics cuentan --------------------------------------------
+
+export async function getTrackingMode(): Promise<TrackingMode> {
+  return parseTrackingMode(await readRaw(SETTING_KEYS.TRACKING_MODE));
+}
+
+export async function setTrackingMode(mode: TrackingMode): Promise<void> {
+  await write(SETTING_KEYS.TRACKING_MODE, mode);
 }

@@ -1,0 +1,55 @@
+/**
+ * Qué aperturas y clics cuentan.
+ *
+ * Los filtros de seguridad de muchas empresas abren el correo y pulsan sus
+ * enlaces nada más recibirlo, antes de que lo vea nadie. Contarlos infla las
+ * cifras y hace creer que alguien ha leído lo que no ha leído.
+ */
+
+export const TRACKING_MODE = {
+  /** Se cuenta todo, también lo que hacen las máquinas. */
+  ALL: "all",
+  /** Se descartan los robots conocidos. */
+  FLEXIBLE: "flexible",
+  /** Además, se descarta lo que no puede atribuirse a una persona. */
+  STRICT: "strict",
+} as const;
+export type TrackingMode = (typeof TRACKING_MODE)[keyof typeof TRACKING_MODE];
+
+export const TRACKING_MODE_LABELS: Record<TrackingMode, { title: string; description: string }> = {
+  all: { title: "Todo", description: "Cuenta todas las aperturas y clics, también los de programas automáticos." },
+  flexible: {
+    title: "Flexible",
+    description: "Descarta los robots y filtros de seguridad conocidos. Es lo recomendado.",
+  },
+  strict: {
+    title: "Estricto",
+    description:
+      "Cuenta sólo lo que hace una persona con seguridad: además descarta lo que ocurre en el primer minuto y lo que llega sin identificar.",
+  },
+};
+
+export function parseTrackingMode(value: string | null | undefined): TrackingMode {
+  return value === "all" || value === "strict" ? value : "flexible";
+}
+
+const BOTS =
+  /bot\b|crawler|spider|scanner|barracuda|proofpoint|mimecast|symantec|trendmicro|forcepoint|sophos|fortinet|cisco|ironport|zscaler|headlesschrome|phantomjs|python|curl|wget|java\/|go-http|okhttp|axios|node-fetch|libwww|urlscan|safelinks|linkcheck|preview/i;
+
+/** Segundos tras el envío en los que un filtro de correo suele hacer su pasada. */
+const SCAN_SECONDS = 60;
+
+/**
+ * ¿Cuenta esta apertura o este clic?
+ *
+ * @param secondsSinceSent Tiempo desde que salió el correo; null si no se sabe.
+ */
+export function countsAsHuman(mode: TrackingMode, userAgent: string | null, secondsSinceSent: number | null): boolean {
+  if (mode === TRACKING_MODE.ALL) return true;
+  if (userAgent && BOTS.test(userAgent)) return false;
+  if (mode === TRACKING_MODE.FLEXIBLE) return true;
+
+  if (!userAgent || userAgent.trim().length < 10) return false;
+  if (secondsSinceSent !== null && secondsSinceSent < SCAN_SECONDS) return false;
+  return true;
+}

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { parseAutopilot } from "@/lib/autopilot";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -153,6 +154,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             trackClicks: campaign.trackClicks,
             includeUnsubscribe: campaign.includeUnsubscribe,
             businessHoursOnly: campaign.businessHoursOnly,
+            autopilot: parseAutopilot(campaign.autopilot),
             sendRatePerHour: campaign.sendRatePerHour,
             status: campaign.status,
             scheduledAt: campaign.scheduledAt?.toISOString() ?? null,

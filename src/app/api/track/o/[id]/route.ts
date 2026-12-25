@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { TRACKING_PIXEL } from "@/lib/tracking";
 import { EVENT_TYPE } from "@/lib/constants";
 import { hashIp } from "@/lib/crypto";
+import { getTrackingMode } from "@/lib/settings";
+import { countsAsHuman } from "@/lib/tracking-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +40,11 @@ export async function GET(request: NextRequest, { params }: Params) {
 async function recordOpen(trackingId: string, request: NextRequest): Promise<void> {
   const recipient = await prisma.recipient.findUnique({ where: { trackingId } });
   if (!recipient) return;
+
+  const userAgent = request.headers.get("user-agent");
+  const sinceSent = recipient.sentAt ? (Date.now() - recipient.sentAt.getTime()) / 1000 : null;
+  // Lo que hacen los filtros de correo no es una persona leyendo (ver lib/tracking-filter.ts).
+  if (!countsAsHuman(await getTrackingMode(), userAgent, sinceSent)) return;
 
   const now = new Date();
   const isFirstOpen = recipient.firstOpenedAt === null;
