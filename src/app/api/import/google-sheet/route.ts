@@ -6,7 +6,8 @@ import { SHEETS_SCOPE, getAuthenticatedClient } from "@/lib/google";
 import { GOOGLE_SHEET_CHUNK_ROWS, googleSheetId } from "@/lib/spreadsheet";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Una hoja muy grande puede tardar más de un minuto en devolver una tanda de filas.
+export const maxDuration = 300;
 
 /**
  * Lee una hoja de cálculo de Google con el permiso de quien ha iniciado sesión:
@@ -49,17 +50,24 @@ export async function GET(request: NextRequest) {
 
       const offset = Math.max(0, Number.parseInt(params.get("offset") ?? "0", 10) || 0);
       const name = `'${tab.replace(/'/g, "''")}'`;
-      const { data } = await sheets.spreadsheets.values.get({
-        spreadsheetId: id,
-        range: `${name}!${offset + 1}:${offset + GOOGLE_SHEET_CHUNK_ROWS}`,
-        valueRenderOption: "FORMATTED_VALUE",
-      });
+      const { data } = await sheets.spreadsheets.values.get(
+        {
+          spreadsheetId: id,
+          range: `${name}!${offset + 1}:${offset + GOOGLE_SHEET_CHUNK_ROWS}`,
+          valueRenderOption: "FORMATTED_VALUE",
+        },
+        // Se corta antes que la función, para poder decir por qué.
+        { timeout: 270_000 },
+      );
       return { values: (data.values ?? []) as string[][] };
     } catch (error) {
       throw explain(error);
     }
   });
 }
+
+const SLOW_SHEET =
+  "Google tarda demasiado en devolver esa pestaña: la hoja es muy grande. Copia la pestaña a una hoja de cálculo nueva (solo con esos datos) y usa ese enlace.";
 
 /** Los errores de Google, dichos para quien importa. */
 function explain(error: unknown): unknown {
@@ -80,5 +88,9 @@ function explain(error: unknown): unknown {
     return new ApiError(404, "Tu cuenta de Google no puede abrir esa hoja. Pide que la compartan contigo y prueba otra vez.");
   }
   if (/exceeds grid limits/i.test(message)) return new ApiError(400, "Esa pestaña no tiene más filas.");
+  if (/timeout|ETIMEDOUT|ECONNRESET|socket hang up/i.test(message) || status === 503 || status === 504) {
+    return new ApiError(504, SLOW_SHEET);
+  }
+  if (status === 429) return new ApiError(429, "Google ha limitado las lecturas por un momento. Espera un minuto y prueba otra vez.");
   return error;
 }

@@ -49,7 +49,15 @@ export function SheetRecipients({
   async function getJson(query: URLSearchParams) {
     const response = await fetch(`/api/import/google-sheet?${query}`);
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error ?? "No se ha podido abrir la hoja.");
+    if (!response.ok) {
+      // Sin mensaje propio, la petición se cortó por tiempo antes de contestar.
+      throw new Error(
+        payload.error ??
+          (response.status === 504
+            ? "La hoja ha tardado demasiado en responder: es muy grande. Prueba otra vez o copia la pestaña a una hoja nueva solo con esos datos."
+            : "No se ha podido abrir la hoja."),
+      );
+    }
     return payload;
   }
 
@@ -72,7 +80,7 @@ export function SheetRecipients({
   }
 
   async function loadTab(title: string, tab: Tab) {
-    setBusy(`Leyendo «${tab.title}»…`);
+    setBusy(`Leyendo «${tab.title}»… En hojas grandes puede tardar un par de minutos.`);
     setError(null);
     setLoaded(null);
     try {
