@@ -13,6 +13,8 @@ const schema = z.object({
   templateId: z.string().optional(),
   listIds: z.array(z.string()).optional(),
   senderId: z.string().optional(),
+  /** Empezar con el cuerpo vacío, como un correo nuevo. */
+  blank: z.boolean().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -24,7 +26,7 @@ export async function POST(request: NextRequest) {
       throw new ApiError(400, parsed.error.issues[0]?.message ?? "Datos no válidos.");
     }
 
-    const { name, subject, templateId, listIds = [], senderId } = parsed.data;
+    const { name, subject, templateId, listIds = [], senderId, blank } = parsed.data;
 
     // Remitente por defecto: el pedido, o uno de Resend (la vía de las campañas), o
     // el propio del usuario, o el primero activo. Sin remitente no hay campaña.
@@ -52,7 +54,7 @@ export async function POST(request: NextRequest) {
       data: {
         name,
         subject: subject || template?.subject || "",
-        html: template?.html ?? DEFAULT_HTML,
+        html: template?.html ?? (blank ? "" : DEFAULT_HTML),
         previewText: template?.previewText ?? null,
         templateId: template?.id ?? null,
         senderId: sender.id,

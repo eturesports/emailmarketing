@@ -52,6 +52,9 @@ export type SenderOption = {
   reason: string | null;
 };
 
+/** Nombre con el que nace un borrador desde «Nueva campaña». */
+const UNTITLED = "Nueva campaña";
+
 const RATES = [
   { value: 60, label: "Lento: 60 correos por hora" },
   { value: 150, label: "Moderado: 150 correos por hora" },
@@ -206,6 +209,10 @@ export function CampaignEditor({
     };
   }, [showSenders, showMenu]);
 
+  // Una campaña recién creada toma el asunto como nombre, hasta que se le ponga otro.
+  const effectiveName =
+    campaign.name.trim() === UNTITLED && campaign.subject.trim() ? campaign.subject.trim().slice(0, 160) : campaign.name;
+
   async function save(silent = false): Promise<boolean> {
     setSaving(true);
     if (!silent) setMessage(null);
@@ -214,7 +221,7 @@ export function CampaignEditor({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name: campaign.name,
+        name: effectiveName,
         subject: campaign.subject,
         html: campaign.html,
         previewText: campaign.previewText || null,
@@ -306,7 +313,7 @@ export function CampaignEditor({
   return (
     <>
       <PageHeader
-        title={campaign.name.trim() || "Campaña sin nombre"}
+        title={effectiveName.trim() || "Campaña sin nombre"}
         description={description}
         action={
           <div className="flex flex-wrap items-center gap-2">
