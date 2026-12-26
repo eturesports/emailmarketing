@@ -338,6 +338,35 @@ test("piloto automático: horario, próxima apertura y estimación", async () =>
   assert.deepEqual(parseAutopilot(JSON.parse(JSON.stringify(schedule))), schedule);
 });
 
+test("piloto automático: medias horas, textos y horario de todo el día", async () => {
+  const { allDayAutopilot, autopilotSchema, defaultAutopilot, estimateText, hourLabel, isOpen, nextOpening } = await import("../src/lib/autopilot");
+  const base = defaultAutopilot();
+  // De 06:30 a 20:00 de Nueva York (11:30 a 01:00 UTC en invierno).
+  const early = { ...base, days: base.days.map((day) => ({ ...day, from: 6.5, to: 20 })) };
+  assert.equal(autopilotSchema.safeParse(early).success, true);
+  assert.equal(isOpen(early, new Date("2026-12-25T11:29:00Z")), false);
+  assert.equal(isOpen(early, new Date("2026-12-25T11:30:00Z")), true);
+  assert.equal(isOpen(early, new Date("2026-12-26T00:59:00Z")), true);
+  assert.equal(isOpen(early, new Date("2026-12-26T01:00:00Z")), false);
+  assert.equal(nextOpening(early, new Date("2026-12-25T10:05:00Z")).toISOString(), "2026-12-25T11:30:00.000Z");
+  assert.equal(autopilotSchema.safeParse({ ...base, days: base.days.map((day) => ({ ...day, from: 6.25 })) }).success, false, "solo medias horas");
+
+  assert.equal(hourLabel(6.5), "06:30");
+  assert.equal(hourLabel(20), "20:00");
+  assert.equal(hourLabel(24), "24:00");
+
+  const always = allDayAutopilot();
+  assert.equal(isOpen(always, new Date("2026-12-27T03:10:00Z")), true, "domingo de madrugada");
+
+  // A un correo por minuto, 100 correos son algo menos de dos horas.
+  assert.equal(estimateText(100, early, 60), "unas 2 horas");
+  assert.equal(estimateText(50, early, 60), "menos de una hora");
+  // 13,5 h a 60 por hora son 810 al día: el ritmo manda antes que el tope de 1.000.
+  assert.equal(estimateText(5000, { ...early, maxPerDay: 1000 }, 60), "unos 9 días");
+  assert.equal(estimateText(5000, { ...early, maxPerDay: 500 }, 600), "unos 12 días");
+  assert.equal(estimateText(100, { ...base, days: base.days.map((day) => ({ ...day, on: false })) }, 60), null);
+});
+
 test("entregabilidad: la dirección mal escrita, el buzón temporal y el dominio imitado se señalan", async () => {
   const { diagnose } = await import("../src/lib/deliverability");
   const good = { mx: ["mx.example.com"], spf: "v=spf1 include:amazonses.com ~all", dkimSelector: "resend", dmarc: "v=DMARC1; p=quarantine", bimi: null, blocklists: [] };
@@ -385,4 +414,37 @@ test("editor: un correo maquetado se edita en HTML y los enlaces sólo pueden se
   assert.equal(safeLink("data:text/html,<script>1</script>"), null);
   assert.equal(safeLink(""), null);
   assert.equal(escapeHtml(`"><img src=x onerror=1>`), "&quot;&gt;&lt;img src=x onerror=1&gt;");
+});
+
+test("destinatarios desde una hoja: columnas, etiquetas y fecha del permiso", async () => {
+  const { FORM_DATE_COLUMN, customKeys, sheetPayload, sheetPlan, sheetTags, withEmailColumn } = await import("../src/lib/sheet-recipients");
+  const plan = sheetPlan(["First Name", "Email", "Graduation Year", "Club"]);
+  assert.equal(plan.emailColumn, "Email");
+  assert.equal(plan.dateColumn, null);
+  assert.equal(plan.mapping["First Name"], "firstName");
+  assert.equal(plan.mapping["Graduation Year"], "custom:Graduation Year");
+
+  const tags = sheetTags(plan.mapping);
+  assert.deepEqual(tags.find((tag) => tag.column === "First Name"), { column: "First Name", key: "firstName" });
+  assert.deepEqual(tags.find((tag) => tag.column === "Graduation Year"), { column: "Graduation Year", key: "Graduation Year" });
+  assert.equal(tags.some((tag) => tag.column === "Email"), false);
+  assert.ok(customKeys(plan.mapping).includes("Graduation Year"));
+
+  // Sin columna de email reconocida, se elige a mano y la anterior deja de serlo.
+  const odd = sheetPlan(["Contacto", "Persona"]);
+  assert.equal(odd.emailColumn, null);
+  const chosen = withEmailColumn(odd.mapping, "Contacto");
+  assert.equal(chosen["Contacto"], "email");
+  const moved = withEmailColumn(plan.mapping, "Club");
+  assert.equal(moved["Club"], "email");
+  assert.equal(moved["Email"], "custom:Email");
+
+  const rows = [{ Email: "ana@ejemplo.test", Club: "A" }];
+  const withDate = sheetPayload(plan.mapping, rows, "2026-05-01");
+  assert.equal(withDate.mapping[FORM_DATE_COLUMN], "consentAt");
+  assert.equal(withDate.rows[0][FORM_DATE_COLUMN], "2026-05-01");
+  assert.equal(sheetPayload(plan.mapping, rows, null).rows, rows, "con fecha en la hoja no se añade nada");
+
+  const dated = sheetPlan(["Email", "Fecha del permiso"]);
+  assert.equal(dated.dateColumn, "Fecha del permiso");
 });

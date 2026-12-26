@@ -19,8 +19,12 @@ export const AUTOPILOT_ZONES = [
 /** De lunes a domingo, como se lee en la pantalla. */
 export const AUTOPILOT_DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] as const;
 
+/** Las horas van de media en media: 6.5 son las 06:30. */
+const halfHour = (min: number, max: number) =>
+  z.number().min(min).max(max).refine((value) => Number.isInteger(value * 2), "Las horas van de media en media.");
+
 const daySchema = z
-  .object({ on: z.boolean(), from: z.number().int().min(0).max(23), to: z.number().int().min(1).max(24) })
+  .object({ on: z.boolean(), from: halfHour(0, 23.5), to: halfHour(0.5, 24) })
   .refine((day) => !day.on || day.to > day.from, "La hora de fin tiene que ser posterior a la de inicio.");
 
 export const autopilotSchema = z
@@ -42,6 +46,16 @@ export function defaultAutopilot(): Autopilot {
   };
 }
 
+/** Todos los días, a cualquier hora: el punto de partida de quien no quiere horario. */
+export function allDayAutopilot(): Autopilot {
+  return { ...defaultAutopilot(), days: AUTOPILOT_DAYS.map(() => ({ on: true, from: 0, to: 24 })) };
+}
+
+/** "06:30" a partir de 6.5. */
+export function hourLabel(value: number): string {
+  return `${String(Math.floor(value)).padStart(2, "0")}:${value % 1 ? "30" : "00"}`;
+}
+
 /** Lo guardado en la base de datos, o null si no hay o no es válido. */
 export function parseAutopilot(value: unknown): Autopilot | null {
   const parsed = autopilotSchema.safeParse(value);
@@ -60,9 +74,10 @@ function localParts(timezone: string, date: Date) {
 }
 
 export function isOpen(schedule: Autopilot, date = new Date()): boolean {
-  const { day, hour } = localParts(schedule.timezone, date);
+  const { day, hour, minute } = localParts(schedule.timezone, date);
   const rule = schedule.days[day];
-  return Boolean(rule?.on) && hour >= rule.from && hour < rule.to;
+  const now = hour + minute / 60;
+  return Boolean(rule?.on) && now >= rule.from && now < rule.to;
 }
 
 const STEP_MS = 15 * 60_000;
@@ -107,4 +122,20 @@ export function estimateDays(total: number, schedule: Autopilot, ratePerHour: nu
     if (left <= 0) return day + 1;
   }
   return null;
+}
+
+/**
+ * Cuánto tarda en salir una campaña, dicho en palabras. Si cabe en el primer
+ * día se da en horas; si no, en días de calendario.
+ */
+export function estimateText(total: number, schedule: Autopilot, ratePerHour: number): string | null {
+  const days = estimateDays(total, schedule, ratePerHour);
+  if (days === null) return null;
+  const firstDay = schedule.days.findIndex((day) => day.on);
+  if (days <= 1 || (firstDay >= 0 && total <= dayCapacity(schedule, firstDay, ratePerHour))) {
+    const hours = total / ratePerHour;
+    if (hours <= 1) return "menos de una hora";
+    return `unas ${Math.ceil(hours)} horas`;
+  }
+  return `unos ${days} días`;
 }

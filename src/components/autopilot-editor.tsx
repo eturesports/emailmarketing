@@ -1,166 +1,184 @@
 "use client";
 
-import { AUTOPILOT_DAYS, AUTOPILOT_ZONES, type Autopilot, defaultAutopilot, estimateDays } from "@/lib/autopilot";
+import { AUTOPILOT_DAYS, AUTOPILOT_ZONES, type Autopilot, allDayAutopilot, defaultAutopilot, estimateText, hourLabel } from "@/lib/autopilot";
 import { formatNumber } from "@/lib/utils";
-import { Input, Select } from "./ui";
 
-type Mode = "usa" | "siempre" | "medida";
+/** De media en media hora, de 00:00 a 24:00. */
+const HALF_HOURS = Array.from({ length: 49 }, (_, index) => index / 2);
 
-const HOURS = Array.from({ length: 25 }, (_, hour) => hour);
-const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+/** La espera entre un correo y el siguiente, y los correos por hora que supone. */
+export const PACES = [
+  { rate: 60, label: "1 minuto" },
+  { rate: 150, label: "24 segundos" },
+  { rate: 300, label: "12 segundos" },
+  { rate: 600, label: "6 segundos" },
+  { rate: 1200, label: "3 segundos" },
+  { rate: 2500, label: "1,5 segundos" },
+  { rate: 5000, label: "menos de 1 segundo" },
+];
+
+const TIME =
+  "tap h-9 rounded-lg border border-line bg-surface px-2 text-sm tabular-nums text-ink outline-none focus-visible:border-brand disabled:bg-surface-3 disabled:text-ink-faint";
+
+export function autopilotProblem(autopilot: Autopilot): string | null {
+  if (!autopilot.days.some((day) => day.on)) return "Marca al menos un día de envío.";
+  if (autopilot.days.some((day) => day.on && day.to <= day.from)) return "En algún día la hora de fin no es posterior a la de inicio.";
+  return null;
+}
 
 /**
- * Cuándo se envía una campaña: el horario fijo de Estados Unidos, a cualquier
- * hora, o un horario a medida (días, horas de cada día, zona y tope diario).
+ * Cuándo y a qué ritmo sale una campaña: días, horas de cada día, zona
+ * horaria, tope diario y espera entre correos.
  */
 export function AutopilotEditor({
-  businessHoursOnly,
   autopilot,
   ratePerHour,
   recipients,
   onChange,
+  onRate,
 }: {
-  businessHoursOnly: boolean;
-  autopilot: Autopilot | null;
+  autopilot: Autopilot;
   ratePerHour: number;
   recipients: number;
-  onChange: (next: { businessHoursOnly: boolean; autopilot: Autopilot | null }) => void;
+  onChange: (next: Autopilot) => void;
+  onRate: (ratePerHour: number) => void;
 }) {
-  const mode: Mode = autopilot ? "medida" : businessHoursOnly ? "usa" : "siempre";
-
-  function setMode(next: Mode) {
-    if (next === "medida") onChange({ businessHoursOnly, autopilot: autopilot ?? defaultAutopilot() });
-    else onChange({ businessHoursOnly: next === "usa", autopilot: null });
-  }
-
-  function patch(change: Partial<Autopilot>) {
-    if (autopilot) onChange({ businessHoursOnly, autopilot: { ...autopilot, ...change } });
-  }
-
-  function patchDay(index: number, change: Partial<Autopilot["days"][number]>) {
-    if (!autopilot) return;
+  const patch = (change: Partial<Autopilot>) => onChange({ ...autopilot, ...change });
+  const patchDay = (index: number, change: Partial<Autopilot["days"][number]>) =>
     patch({ days: autopilot.days.map((day, position) => (position === index ? { ...day, ...change } : day)) });
-  }
 
-  const days = autopilot ? estimateDays(recipients, autopilot, ratePerHour) : null;
-  const noDay = autopilot ? !autopilot.days.some((day) => day.on) : false;
-  const badHours = autopilot ? autopilot.days.some((day) => day.on && day.to <= day.from) : false;
+  const problem = autopilotProblem(autopilot);
+  // El resumen usa los destinatarios reales o, si aún no hay, un ejemplo de 100.
+  const sample = recipients > 0 ? recipients : 100;
+  const estimate = problem ? null : estimateText(sample, autopilot, ratePerHour);
+  const capped = autopilot.maxPerDay !== null;
 
   return (
-    <div>
-      <label className="label" htmlFor="autopilot-mode">
-        Horario de envío
-      </label>
-      <Select id="autopilot-mode" value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
-        <option value="usa">Horario de Estados Unidos: de lunes a viernes, de 10:00 a 18:00 de Nueva York</option>
-        <option value="medida">Piloto automático: elijo días, horas y tope diario</option>
-        <option value="siempre">A cualquier hora, todos los días</option>
-      </Select>
-      <p className="mt-1 text-xs text-ink-faint">Fuera del horario la campaña espera y sigue sola cuando toca.</p>
+    <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,17rem)]">
+      <fieldset className="min-w-0">
+        <div className="mb-2 flex items-baseline justify-between gap-3">
+          <legend className="float-left text-sm text-ink-muted">Enviar solo en</legend>
+          <span className="flex gap-3 text-xs">
+            <button type="button" className="tap text-brand hover:underline" onClick={() => onChange({ ...defaultAutopilot(), maxPerDay: autopilot.maxPerDay })}>
+              Horario de oficina
+            </button>
+            <button type="button" className="tap text-brand hover:underline" onClick={() => onChange({ ...allDayAutopilot(), timezone: autopilot.timezone, maxPerDay: autopilot.maxPerDay })}>
+              A cualquier hora
+            </button>
+          </span>
+        </div>
+        <div className="clear-both space-y-1.5">
+          {AUTOPILOT_DAYS.map((name, index) => {
+            const day = autopilot.days[index];
+            return (
+              <div key={name} className="flex items-center gap-2">
+                <label className={`flex min-w-0 flex-1 items-center gap-2 text-sm ${day.on ? "" : "text-ink-faint"}`}>
+                  <input type="checkbox" className="size-4 shrink-0 accent-brand" checked={day.on} onChange={(event) => patchDay(index, { on: event.target.checked })} />
+                  <span className="truncate">{name}</span>
+                </label>
+                <select
+                  aria-label={`${name}: hora de inicio`}
+                  className={`${TIME} w-[5.25rem]`}
+                  disabled={!day.on}
+                  value={String(day.from)}
+                  onChange={(event) => patchDay(index, { from: Number(event.target.value) })}
+                >
+                  {HALF_HOURS.slice(0, 48).map((hour) => (
+                    <option key={hour} value={hour}>
+                      {hourLabel(hour)}
+                    </option>
+                  ))}
+                </select>
+                <span className={`text-sm ${day.on ? "text-ink-muted" : "text-ink-faint"}`}>a</span>
+                <select
+                  aria-label={`${name}: hora de fin`}
+                  className={`${TIME} w-[5.25rem]`}
+                  disabled={!day.on}
+                  value={String(day.to)}
+                  onChange={(event) => patchDay(index, { to: Number(event.target.value) })}
+                >
+                  {HALF_HOURS.slice(1).map((hour) => (
+                    <option key={hour} value={hour}>
+                      {hourLabel(hour)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+        <select
+          aria-label="Zona horaria"
+          className="tap mt-3 h-10 w-full rounded-xl border-0 bg-surface-3 px-3 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          value={autopilot.timezone}
+          onChange={(event) => patch({ timezone: event.target.value })}
+        >
+          {AUTOPILOT_ZONES.map((zone) => (
+            <option key={zone.id} value={zone.id}>
+              {zone.label}
+            </option>
+          ))}
+        </select>
+      </fieldset>
 
-      {autopilot ? (
-        <div className="mt-4 space-y-4 rounded-xl border border-line p-4">
-          <fieldset>
-            <legend className="mb-2 text-sm font-medium">Días y horas</legend>
-            <div className="space-y-2">
-              {AUTOPILOT_DAYS.map((name, index) => {
-                const day = autopilot.days[index];
-                return (
-                  <div key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <label className="flex w-32 items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="size-4 accent-brand"
-                        checked={day.on}
-                        onChange={(event) => patchDay(index, { on: event.target.checked })}
-                      />
-                      {name}
-                    </label>
-                    {day.on ? (
-                      <span className="flex items-center gap-2 text-sm text-ink-muted">
-                        de
-                        <Select
-                          aria-label={`${name}: hora de inicio`}
-                          className="w-24"
-                          value={String(day.from)}
-                          onChange={(event) => patchDay(index, { from: Number(event.target.value) })}
-                        >
-                          {HOURS.slice(0, 24).map((hour) => (
-                            <option key={hour} value={hour}>
-                              {hourLabel(hour)}
-                            </option>
-                          ))}
-                        </Select>
-                        a
-                        <Select
-                          aria-label={`${name}: hora de fin`}
-                          className="w-24"
-                          value={String(day.to)}
-                          onChange={(event) => patchDay(index, { to: Number(event.target.value) })}
-                        >
-                          {HOURS.slice(1).map((hour) => (
-                            <option key={hour} value={hour}>
-                              {hourLabel(hour)}
-                            </option>
-                          ))}
-                        </Select>
-                      </span>
-                    ) : (
-                      <span className="text-sm text-ink-faint">No se envía</span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="label" htmlFor="autopilot-zone">
-                Zona horaria
-              </label>
-              <Select id="autopilot-zone" value={autopilot.timezone} onChange={(event) => patch({ timezone: event.target.value })}>
-                {AUTOPILOT_ZONES.map((zone) => (
-                  <option key={zone.id} value={zone.id}>
-                    {zone.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <label className="label" htmlFor="autopilot-max">
+      <div className="min-w-0 space-y-5">
+        <section>
+          <h3 className="mb-2 text-sm font-normal text-ink-muted">Ritmo de envío</h3>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-brand"
+                  checked={capped}
+                  onChange={(event) => patch({ maxPerDay: event.target.checked ? 1000 : null })}
+                />
                 Máximo de correos al día
               </label>
-              <Input
-                id="autopilot-max"
+              <input
                 type="number"
+                inputMode="numeric"
+                aria-label="Máximo de correos al día"
                 min={1}
                 max={100000}
-                placeholder="Sin tope"
+                disabled={!capped}
                 value={autopilot.maxPerDay ?? ""}
+                placeholder="Sin tope"
                 onChange={(event) => {
                   const value = Math.floor(Number(event.target.value));
-                  patch({ maxPerDay: event.target.value && value >= 1 ? Math.min(value, 100_000) : null });
+                  patch({ maxPerDay: value >= 1 ? Math.min(value, 100_000) : 1 });
                 }}
+                className={`${TIME} w-24`}
               />
             </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="autopilot-pace" className="min-w-0 flex-1 text-sm">
+                Espera entre correos
+              </label>
+              <select id="autopilot-pace" className={`${TIME} w-36`} value={String(ratePerHour)} onChange={(event) => onRate(Number(event.target.value))}>
+                {PACES.some((pace) => pace.rate === ratePerHour) ? null : <option value={ratePerHour}>{formatNumber(ratePerHour)} por hora</option>}
+                {PACES.map((pace) => (
+                  <option key={pace.rate} value={pace.rate}>
+                    {pace.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs text-ink-faint">Son {formatNumber(ratePerHour)} correos por hora, entre todas las cuentas de la campaña.</p>
           </div>
+        </section>
 
-          <p className={`text-sm ${noDay || badHours ? "text-danger" : "text-ink-muted"}`} role="status">
-            {noDay
-              ? "Marca al menos un día de envío."
-              : badHours
-                ? "En algún día la hora de fin no es posterior a la de inicio."
-                : recipients <= 0
-                  ? "Cuando elijas destinatarios verás aquí cuánto tardará."
-                  : days === null
-                    ? "Con este horario la campaña no llegaría a terminar."
-                    : `Con ${formatNumber(recipients)} destinatarios y ${formatNumber(ratePerHour)} correos por hora tardará ${
-                        days <= 1 ? "un día de envío" : `unos ${formatNumber(days)} días`
-                      }, si la cuota de las cuentas lo permite.`}
+        <section>
+          <h3 className="mb-1 text-sm font-normal text-ink-muted">Resumen</h3>
+          <p className={`text-sm ${problem ? "text-danger" : ""}`} role="status">
+            {problem ??
+              (estimate === null
+                ? "Con este horario la campaña no llegaría a terminar."
+                : `Con estos ajustes, enviar ${formatNumber(sample)} correos tardará ${estimate}.`)}
           </p>
-        </div>
-      ) : null}
+          {problem ? null : <p className="mt-1 text-xs text-ink-faint">Fuera del horario la campaña espera y sigue sola. La cuota de las cuentas puede alargarlo.</p>}
+        </section>
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { parsePastedEmails } from "@/lib/paste";
 import { formatNumber } from "@/lib/utils";
 import { Modal } from "./modal";
+import { SheetRecipients } from "./sheet-recipients";
 import { Alert, Button, Input, LinkButton, Spinner } from "./ui";
 import { IconList, IconUpload, IconUsers } from "./icons";
 
@@ -46,7 +47,7 @@ export function RecipientsDialog({
   onToggleList: (id: string) => void;
   onToggleView: (id: string) => void;
   /** Una lista recién creada aquí queda elegida en la campaña. */
-  onAddList: (id: string) => void;
+  onAddList: (id: string, newFields?: string[]) => void;
   onClose: () => void;
 }) {
   const [source, setSource] = useState<Source>("listas");
@@ -140,12 +141,13 @@ export function RecipientsDialog({
 
           {source === "pegar" ? <PasteForm onAddList={onAddList} onDone={() => setSource("listas")} /> : null}
 
-          {source === "csv" || source === "hoja" ? (
+          {source === "hoja" ? <SheetRecipients onAddList={onAddList} onDone={() => setSource("listas")} /> : null}
+
+          {source === "csv" ? (
             <div className="space-y-3">
               <p className="text-sm text-ink-muted">
-                {source === "csv"
-                  ? "Un CSV o un Excel trae varias columnas (nombre, empresa, fecha del permiso), y hay que decir cuál es cuál. Eso se hace en el importador, que guarda los contactos en una lista."
-                  : "El importador lee la hoja de Google con su enlace, deja elegir la pestaña y las columnas, y guarda los contactos en una lista."}
+                Un CSV o un Excel trae varias columnas (nombre, empresa, fecha del permiso), y hay que decir cuál es cuál. Eso se hace en el
+                importador, que guarda los contactos en una lista.
               </p>
               <p className="text-sm text-ink-muted">Al terminar, vuelve a esta campaña: la lista nueva aparecerá en «Lista de contactos».</p>
               <LinkButton href="/importar" target="_blank" rel="noreferrer">

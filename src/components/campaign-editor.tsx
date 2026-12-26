@@ -8,8 +8,8 @@ import { IconCalendar, IconCheck, IconChevronDown, IconClose, IconDots, IconPlus
 import { MERGE_FIELDS } from "@/lib/constants";
 import { SequenceEditor, type SequenceStepView } from "./sequence-editor";
 import { formatNumber } from "@/lib/utils";
-import { AUTOPILOT_DAYS, type Autopilot } from "@/lib/autopilot";
-import { AutopilotEditor } from "./autopilot-editor";
+import { AUTOPILOT_DAYS, AUTOPILOT_ZONES, type Autopilot, allDayAutopilot, defaultAutopilot, hourLabel } from "@/lib/autopilot";
+import { AutopilotEditor, autopilotProblem } from "./autopilot-editor";
 import { Modal, Switch } from "./modal";
 import { RichEditor } from "./rich-editor";
 import { RecipientsDialog } from "./recipients-dialog";
@@ -55,24 +55,18 @@ export type SenderOption = {
 /** Nombre con el que nace un borrador desde «Nueva campaña». */
 const UNTITLED = "Nueva campaña";
 
-const RATES = [
-  { value: 60, label: "Lento: 60 correos por hora" },
-  { value: 150, label: "Moderado: 150 correos por hora" },
-  { value: 300, label: "Normal: 300 correos por hora" },
-  { value: 600, label: "Rápido: 600 correos por hora" },
-  { value: 1200, label: "Muy rápido: 1.200 correos por hora" },
-  { value: 2500, label: "Intensivo: 2.500 correos por hora" },
-  { value: 5000, label: "Masivo: 5.000 correos por hora" },
-];
-
 type Schedule = Pick<EditableCampaign, "businessHoursOnly" | "autopilot" | "sendRatePerHour">;
 
 /** Una línea que resume cuándo sale la campaña. */
 function scheduleSummary({ businessHoursOnly, autopilot }: Schedule): string {
   if (!autopilot) return businessHoursOnly ? "Lunes a viernes, de 10:00 a 18:00 de Nueva York" : "A cualquier hora, todos los días";
-  const days = AUTOPILOT_DAYS.filter((_, index) => autopilot.days[index]?.on).length;
+  const on = autopilot.days.map((day, index) => ({ ...day, name: AUTOPILOT_DAYS[index] })).filter((day) => day.on);
+  if (on.length === 0) return "Sin días de envío";
+  const sameHours = on.every((day) => day.from === on[0].from && day.to === on[0].to);
+  const hours = sameHours ? (on[0].from === 0 && on[0].to === 24 ? "a cualquier hora" : `de ${hourLabel(on[0].from)} a ${hourLabel(on[0].to)}`) : "con horas distintas";
+  const zone = AUTOPILOT_ZONES.find((entry) => entry.id === autopilot.timezone)?.label.replace(/^.*\((.*)\)$/, "$1") ?? autopilot.timezone;
   const cap = autopilot.maxPerDay ? `, hasta ${formatNumber(autopilot.maxPerDay)} al día` : "";
-  return `A medida: ${days} ${days === 1 ? "día" : "días"} por semana${cap}`;
+  return `${on.length === 7 ? "Todos los días" : `${on.length} ${on.length === 1 ? "día" : "días"} por semana`}, ${hours} (${zone})${cap}`;
 }
 
 export function CampaignEditor({
@@ -107,8 +101,10 @@ export function CampaignEditor({
   const [showFields, setShowFields] = useState(false);
   const [showSchedule, setShowSchedule] = useState(initial.status === "SCHEDULED");
   const [showSequence, setShowSequence] = useState(steps.length > 0);
+  /** Campos de una hoja recién añadida, para ofrecerlos sin recargar. */
+  const [extraFields, setExtraFields] = useState<string[]>([]);
   /** Copia de trabajo del horario mientras su ventana está abierta. */
-  const [scheduleDraft, setScheduleDraft] = useState<Schedule | null>(null);
+  const [scheduleDraft, setScheduleDraft] = useState<{ autopilot: Autopilot; sendRatePerHour: number } | null>(null);
   const sendersBox = useRef<HTMLDivElement>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const [dirty, setDirty] = useState(false);
@@ -302,7 +298,7 @@ export function CampaignEditor({
   const chosenViews = views.filter((view) => campaign.viewIds.includes(view.id));
   const mergeFields = [
     ...MERGE_FIELDS.map((field) => ({ key: field.key as string, label: field.label as string })),
-    ...customFieldKeys.map((key) => ({ key, label: key })),
+    ...[...new Set([...customFieldKeys, ...extraFields])].map((key) => ({ key, label: key })),
   ];
   const fromLabel = (sender: SenderOption) => `${campaign.fromName || sender.name || sender.email} <${sender.email}>`;
 
@@ -616,8 +612,8 @@ export function CampaignEditor({
                     aria-label="Configurar el piloto automático"
                     onClick={() =>
                       setScheduleDraft({
-                        businessHoursOnly: campaign.businessHoursOnly,
-                        autopilot: campaign.autopilot,
+                        // Sin horario propio, se parte del que la campaña ya tenía.
+                        autopilot: campaign.autopilot ?? (campaign.businessHoursOnly ? defaultAutopilot() : allDayAutopilot()),
                         sendRatePerHour: campaign.sendRatePerHour,
                       })
                     }
@@ -725,7 +721,8 @@ export function CampaignEditor({
           reach={reach}
           onToggleList={toggleList}
           onToggleView={toggleView}
-          onAddList={(id) => {
+          onAddList={(id, newFields = []) => {
+            setExtraFields((current) => [...new Set([...current, ...newFields])]);
             setCampaign((current) => (current.listIds.includes(id) ? current : { ...current, listIds: [...current.listIds, id] }));
             setDirty(true);
           }}
@@ -745,6 +742,7 @@ export function CampaignEditor({
               </Button>
               <Button
                 type="button"
+                disabled={autopilotProblem(scheduleDraft.autopilot) !== null}
                 onClick={() => {
                   setCampaign((current) => ({ ...current, ...scheduleDraft }));
                   setDirty(true);
@@ -761,29 +759,12 @@ export function CampaignEditor({
               Enviar poco a poco y en horario de trabajo mejora la entrega: los filtros de correo desconfían de los envíos de golpe.
             </p>
             <AutopilotEditor
-              businessHoursOnly={scheduleDraft.businessHoursOnly}
               autopilot={scheduleDraft.autopilot}
               ratePerHour={scheduleDraft.sendRatePerHour}
               recipients={campaign.totalRecipients || reach}
-              onChange={(next) => setScheduleDraft((current) => (current ? { ...current, ...next } : current))}
+              onChange={(autopilot) => setScheduleDraft((current) => (current ? { ...current, autopilot } : current))}
+              onRate={(sendRatePerHour) => setScheduleDraft((current) => (current ? { ...current, sendRatePerHour } : current))}
             />
-            <div>
-              <label className="label" htmlFor="rate">
-                Ritmo de envío
-              </label>
-              <Select
-                id="rate"
-                value={String(scheduleDraft.sendRatePerHour)}
-                onChange={(event) => setScheduleDraft((current) => (current ? { ...current, sendRatePerHour: Number(event.target.value) } : current))}
-              >
-                {RATES.map((rate) => (
-                  <option key={rate.value} value={rate.value}>
-                    {rate.label}
-                  </option>
-                ))}
-              </Select>
-              <p className="mt-1 text-xs text-ink-faint">Ritmo conjunto de todas las cuentas de la campaña. Ir despacio mejora la entrega.</p>
-            </div>
           </div>
         </Modal>
       ) : null}
