@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { isPending } from "@/lib/access";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
@@ -48,6 +49,7 @@ export default async function SettingsPage() {
           name: member.name,
           role: member.role,
           isActive: member.isActive,
+          pending: isPending(member),
           senderCount: member._count.senders,
         }))}
         isAdmin={admin}

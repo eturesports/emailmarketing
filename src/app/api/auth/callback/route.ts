@@ -6,12 +6,14 @@ import { consumeOAuthState, createSession } from "@/lib/session";
 import { absoluteUrl, env } from "@/lib/env";
 import { ROLE, TRANSPORT } from "@/lib/constants";
 import { safeEqual } from "@/lib/crypto";
+import { accessDecision } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Vuelta del consentimiento de Google: valida el `state`, canjea el código por
- * tokens, comprueba que el dominio esté autorizado y abre la sesión.
+ * tokens, comprueba que la cuenta pueda entrar y abre la sesión. Una cuenta de
+ * fuera de los dominios autorizados no entra: deja una solicitud de acceso.
  */
 /**
  * Crea el remitente por defecto de quien acaba de entrar.
@@ -73,11 +75,31 @@ export async function GET(request: NextRequest) {
     if (!profile.email || !profile.id) {
       return NextResponse.redirect(absoluteUrl("/login?error=unknown"));
     }
-    if (!isEmailAllowed(profile.email)) {
-      return NextResponse.redirect(absoluteUrl("/login?error=domain"));
-    }
-
     const email = profile.email.toLowerCase();
+
+    const [existing, pendingCount] = await Promise.all([
+      prisma.user.findUnique({ where: { googleId: profile.id } }),
+      prisma.user.count({ where: { isActive: false, accessRequestedAt: { not: null }, accessApprovedAt: null } }),
+    ]);
+    const decision = accessDecision({ allowed: isEmailAllowed(email), existing, pendingCount });
+
+    if (decision === "request") {
+      // Sólo queda apuntado quién lo pide: sin sesión, sin tokens y sin remitente.
+      await prisma.user.create({
+        data: {
+          googleId: profile.id,
+          email,
+          name: profile.name ?? null,
+          imageUrl: profile.picture ?? null,
+          role: ROLE.MEMBER,
+          isActive: false,
+          accessRequestedAt: new Date(),
+        },
+      });
+      return NextResponse.redirect(absoluteUrl("/login?error=pending"));
+    }
+    if (decision === "pending") return NextResponse.redirect(absoluteUrl("/login?error=pending"));
+    if (decision !== "enter") return NextResponse.redirect(absoluteUrl("/login?error=domain"));
 
     // El primer usuario en entrar es el propietario; también se puede fijar por
     // OWNER_EMAIL para que no dependa del orden de llegada.

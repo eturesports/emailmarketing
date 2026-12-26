@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { isPending } from "@/lib/access";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, isAdmin, requireApiUser } from "@/lib/auth";
@@ -34,6 +35,8 @@ const memberSchema = z.object({
   userId: z.string(),
   role: z.enum(["OWNER", "ADMIN", "MEMBER"]).optional(),
   isActive: z.boolean().optional(),
+  /** Rechazar una solicitud de acceso pendiente. */
+  reject: z.boolean().optional(),
 });
 
 /** Gestión del equipo: sólo administradores. */
@@ -45,7 +48,7 @@ export async function POST(request: NextRequest) {
     const parsed = memberSchema.safeParse(await request.json());
     if (!parsed.success) throw new ApiError(400, "Datos no válidos.");
 
-    const { userId, role, isActive } = parsed.data;
+    const { userId, role, isActive, reject } = parsed.data;
     const target = await prisma.user.findUnique({ where: { id: userId } });
     if (!target) throw new ApiError(404, "El usuario no existe.");
 
@@ -62,9 +65,21 @@ export async function POST(request: NextRequest) {
       throw new ApiError(403, "Sólo el propietario puede nombrar a otro propietario.");
     }
 
+    // Dejar entrar a una cuenta de fuera es decisión del propietario, no de un administrador.
+    const pending = isPending(target);
+    if (pending && (isActive === true || reject) && user.role !== ROLE.OWNER) {
+      throw new ApiError(403, "Sólo el propietario puede contestar a una solicitud de acceso.");
+    }
+    if (reject && !pending) throw new ApiError(400, "Esa cuenta no tiene una solicitud pendiente.");
+
     const updated = await prisma.user.update({
       where: { id: userId },
-      data: { ...(role ? { role } : {}), ...(isActive !== undefined ? { isActive } : {}) },
+      data: {
+        ...(role ? { role } : {}),
+        ...(isActive !== undefined ? { isActive } : {}),
+        ...(pending && isActive === true ? { accessApprovedAt: new Date() } : {}),
+        ...(reject ? { isActive: false, accessRequestedAt: null } : {}),
+      },
     });
 
     return { user: { id: updated.id, role: updated.role, isActive: updated.isActive } };

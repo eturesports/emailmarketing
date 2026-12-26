@@ -448,3 +448,30 @@ test("destinatarios desde una hoja: columnas, etiquetas y fecha del permiso", as
   const dated = sheetPlan(["Email", "Fecha del permiso"]);
   assert.equal(dated.dateColumn, "Fecha del permiso");
 });
+
+test("acceso: dominios autorizados entran, el resto pide permiso y espera", async () => {
+  const { MAX_PENDING_REQUESTS, accessDecision, isPending } = await import("../src/lib/access");
+  const at = new Date("2026-12-26T10:00:00Z");
+  const requested = { isActive: false, accessRequestedAt: at, accessApprovedAt: null };
+  const approved = { isActive: true, accessRequestedAt: at, accessApprovedAt: at };
+
+  assert.equal(accessDecision({ allowed: true, existing: null, pendingCount: 0 }), "enter");
+  assert.equal(accessDecision({ allowed: false, existing: null, pendingCount: 0 }), "request");
+  assert.equal(accessDecision({ allowed: false, existing: null, pendingCount: MAX_PENDING_REQUESTS }), "full");
+  assert.equal(accessDecision({ allowed: false, existing: requested, pendingCount: 1 }), "pending");
+  assert.equal(accessDecision({ allowed: false, existing: approved, pendingCount: 0 }), "enter");
+
+  // Rechazada: sin solicitud y sin aprobar. No vuelve a quedar pendiente por insistir.
+  const rejected = { isActive: false, accessRequestedAt: null, accessApprovedAt: null };
+  assert.equal(accessDecision({ allowed: false, existing: rejected, pendingCount: 0 }), "blocked");
+  // Aprobada y después desactivada: bloqueada, no pendiente.
+  assert.equal(accessDecision({ allowed: false, existing: { ...approved, isActive: false }, pendingCount: 0 }), "blocked");
+  // Del equipo, desactivada: bloqueada aunque su dominio siga autorizado.
+  assert.equal(accessDecision({ allowed: true, existing: rejected, pendingCount: 0 }), "blocked");
+  // Activa pero su dominio dejó de estar autorizado y nadie la aprobó: fuera.
+  assert.equal(accessDecision({ allowed: false, existing: { ...rejected, isActive: true }, pendingCount: 0 }), "blocked");
+
+  assert.equal(isPending(requested), true);
+  assert.equal(isPending(approved), false);
+  assert.equal(isPending(rejected), false);
+});

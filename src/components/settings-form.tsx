@@ -13,6 +13,8 @@ export type TeamMember = {
   name: string | null;
   role: string;
   isActive: boolean;
+  /** Ha pedido acceso con una cuenta de fuera y espera respuesta. */
+  pending: boolean;
   senderCount: number;
 };
 
@@ -175,7 +177,7 @@ export function SettingsForm({
     router.refresh();
   }
 
-  async function updateMember(id: string, changes: { role?: string; isActive?: boolean }) {
+  async function updateMember(id: string, changes: { role?: string; isActive?: boolean; reject?: boolean }) {
     const response = await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -492,7 +494,11 @@ export function SettingsForm({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {member.isActive ? null : <Badge tone="danger">Desactivado</Badge>}
+                  {member.pending ? (
+                    <Badge tone="warning">Pide acceso</Badge>
+                  ) : member.isActive ? null : (
+                    <Badge tone="danger">Desactivado</Badge>
+                  )}
 
                   <Select
                     value={member.role}
@@ -507,7 +513,16 @@ export function SettingsForm({
                     ))}
                   </Select>
 
-                  {member.id === currentUserId ? null : (
+                  {member.pending ? (
+                    <>
+                      <Button type="button" size="sm" onClick={() => updateMember(member.id, { isActive: true })}>
+                        Aprobar
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => updateMember(member.id, { reject: true })}>
+                        Rechazar
+                      </Button>
+                    </>
+                  ) : member.id === currentUserId ? null : (
                     <Button
                       type="button"
                       size="sm"
@@ -522,9 +537,10 @@ export function SettingsForm({
             ))}
           </ul>
           <p className="border-t border-line px-5 py-3 text-xs text-ink-faint">
-            Los usuarios aparecen aquí la primera vez que inician sesión con una cuenta de un dominio autorizado
-            (variable <code className="font-mono">ALLOWED_DOMAINS</code>). Al entrar se les crea automáticamente un
-            remitente con su propia dirección. Desactivar a alguien inhabilita también sus remitentes.
+            Las cuentas de un dominio autorizado (variable <code className="font-mono">ALLOWED_DOMAINS</code>) entran
+            directamente. Cualquier otra cuenta de Google puede pedir acceso al iniciar sesión: aparece aquí como «Pide
+            acceso» y no ve nada hasta que el propietario la aprueba. Al entrar se les crea automáticamente un remitente
+            con su propia dirección. Desactivar a alguien inhabilita también sus remitentes.
           </p>
         </Card>
       ) : null}

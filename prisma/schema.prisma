@@ -27,6 +27,11 @@ model User {
   role     String  @default("MEMBER")
   isActive Boolean @default(true)
 
+  // Cuentas de fuera de los dominios autorizados: piden acceso y el propietario
+  // lo aprueba. Pendiente = pedida, sin aprobar e inactiva (ver lib/access.ts).
+  accessRequestedAt DateTime?
+  accessApprovedAt  DateTime?
+
   // Credenciales OAuth de Gmail. Los tokens se guardan cifrados (AES-256-GCM),
   // ver lib/crypto.ts. Nunca se exponen al cliente.
   accessToken    String?

@@ -9,8 +9,7 @@ export const metadata: Metadata = { title: "Iniciar sesión" };
 
 const ERRORS: Record<string, string> = {
   denied: "Has cancelado el acceso desde Google. Vuelve a intentarlo para continuar.",
-  domain:
-    "Esa cuenta no pertenece a un dominio autorizado. Entra con tu cuenta corporativa de Google Workspace de Eture.",
+  domain: "Esa cuenta no tiene acceso a la plataforma. Si crees que es un error, habla con el propietario.",
   state: "La sesión de acceso ha caducado o el enlace no es válido. Inténtalo de nuevo.",
   scope:
     "No se concedió el permiso para enviar correo desde Gmail. Es imprescindible: acepta todas las casillas en la pantalla de Google.",
@@ -24,7 +23,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (user) redirect("/panel");
 
   const { error } = await searchParams;
-  const message = error ? (ERRORS[error] ?? ERRORS.unknown) : null;
+  const pending = error === "pending";
+  const message = error && !pending ? (ERRORS[error] ?? ERRORS.unknown) : null;
 
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-12">
@@ -44,6 +44,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </div>
 
         <div className="card p-6">
+          {pending ? (
+            <div className="mb-5">
+              <Alert tone="info" title="Solicitud enviada">
+                Tu acceso está pendiente de aprobación. Cuando el propietario lo apruebe, entra otra vez con esta misma cuenta.
+              </Alert>
+            </div>
+          ) : null}
           {message ? (
             <div className="mb-5">
               <Alert tone="danger">{message}</Alert>
@@ -55,7 +62,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-line bg-canvas px-4 text-sm font-medium text-ink transition-colors hover:bg-surface-3"
           >
             <IconGoogle size={18} />
-            Continuar con Google Workspace
+            Continuar con Google
           </a>
 
           <p className="mt-5 text-xs leading-relaxed text-ink-faint">
@@ -66,7 +73,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </div>
 
         <p className="mt-6 text-center text-xs text-ink-faint">
-          Acceso restringido al equipo de Eture Sports.
+          Las cuentas de Eture entran directamente. Con otra cuenta de Google se pide acceso, y el propietario tiene que aprobarlo.
         </p>
       </div>
     </main>
