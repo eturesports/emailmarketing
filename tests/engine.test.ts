@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { createCampaign, fakeResend, json, prisma, reset } from "./helpers";
+import { withSignature } from "../src/lib/merge";
 
 import { deleteContacts } from "../src/lib/suppression";
 import { buildQueue, processCampaign, runQueue } from "../src/lib/sender";
@@ -398,4 +399,18 @@ test("dirección marcada como mala o seguimiento apagado tras encolar: no sale",
   const resend = fakeResend();
   await runQueue();
   assert.equal(resend.calls.length, 0);
+});
+
+test("la firma del remitente se añade sola al final, antes del pie de baja", async () => {
+  const { campaign, sender } = await createCampaign(1);
+  await prisma.sender.update({ where: { id: sender.id }, data: { signatureHtml: "<p>Firma de {{firstName}} FIN</p>" } });
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  const html = resend.calls[0].emails[0].html;
+  assert.ok(html.includes("Firma de N0 FIN"));
+  assert.ok(html.indexOf("Hello") < html.indexOf("Firma de N0 FIN"));
+  assert.ok(html.indexOf("Firma de N0 FIN") < html.toLowerCase().lastIndexOf("unsubscribe"));
+  assert.equal(withSignature("<html><body><p>a</p></body></html>", " <b>x</b> "), "<html><body><p>a</p><br><div><b>x</b></div></body></html>");
+  assert.equal(withSignature("<p>a</p>", "  "), "<p>a</p>");
 });

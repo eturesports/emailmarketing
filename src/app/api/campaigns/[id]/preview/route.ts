@@ -3,7 +3,7 @@ import { sheetDataFor } from "@/lib/sheet-source";
 import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
-import { buildMergeContext, findUnresolvedTags, renderTemplate } from "@/lib/merge";
+import { buildMergeContext, findUnresolvedTags, renderTemplate, withSignature } from "@/lib/merge";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,9 @@ export async function GET(request: NextRequest, { params }: Params) {
     await requireApiUser();
     const { id } = await params;
 
-    const campaign = await prisma.campaign.findUnique({ where: { id } });
+    const found = await prisma.campaign.findUnique({ where: { id }, include: { sender: { select: { signatureHtml: true } } } });
+    // Con la firma del remitente principal, como saldrá.
+    const campaign = found ? { ...found, html: withSignature(found.html, found.sender.signatureHtml) } : null;
     if (!campaign) throw new ApiError(404, "La campaña no existe.");
 
     const index = Math.max(0, Number.parseInt(request.nextUrl.searchParams.get("i") ?? "0", 10) || 0);

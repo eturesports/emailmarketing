@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { Card, CardHeader, LinkButton, PageHeader } from "@/components/ui";
-import { SignatureForm } from "@/components/signature-form";
 import { SendersManager } from "@/components/senders-manager";
 import { aggregateCapacity, getCapacity } from "@/lib/quota";
 import { transportReadiness } from "@/lib/transport";
@@ -38,6 +37,7 @@ export default async function SendersPage() {
       fromEmail: sender.fromEmail,
       fromName: sender.fromName,
       replyTo: sender.replyTo,
+      signatureHtml: sender.signatureHtml,
       transport,
       transportLabel: TRANSPORT_LIMITS[transport]?.label ?? transport,
       userEmail: sender.user?.email ?? null,
@@ -82,10 +82,6 @@ export default async function SendersPage() {
 
       <h2 className="mb-3 mt-10 text-base font-medium">Más ajustes</h2>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader title="Firma del correo" description="Se guarda en tu cuenta. Al escribir una campaña, el botón «Firma» la pone donde esté el cursor." />
-          <SignatureForm initial={user.signatureHtml ?? ""} />
-        </Card>
         <Card>
           <CardHeader title="Dominio de seguimiento" description="La dirección por la que pasan los enlaces y la imagen que cuenta las aperturas." />
           <div className="space-y-3 p-5 text-sm text-ink-muted">

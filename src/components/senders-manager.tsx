@@ -1,5 +1,6 @@
 "use client";
 
+import { RichEditor } from "./rich-editor";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, CardHeader, Input, Select, Spinner } from "./ui";
@@ -13,6 +14,7 @@ export type SenderView = {
   fromEmail: string;
   fromName: string | null;
   replyTo: string | null;
+  signatureHtml: string | null;
   transport: Transport;
   transportLabel: string;
   userEmail: string | null;
@@ -406,7 +408,7 @@ export function SendersManager({
                       variant="secondary"
                       onClick={() => setEditing(isEditing ? null : sender.id)}
                     >
-                      {isEditing ? "Cerrar" : "Ajustar"}
+                      {isEditing ? "Cerrar" : "Ajustes y firma"}
                     </Button>
                     <Button
                       type="button"
@@ -454,6 +456,7 @@ function EditPanel({
   const [label, setLabel] = useState(sender.label);
   const [fromName, setFromName] = useState(sender.fromName ?? "");
   const [replyTo, setReplyTo] = useState(sender.replyTo ?? "");
+  const [signature, setSignature] = useState(sender.signatureHtml ?? "");
   const [dailyQuota, setDailyQuota] = useState(sender.dailyQuota);
   const [rate, setRate] = useState(sender.sendRatePerHour);
   const [smtpPassword, setSmtpPassword] = useState("");
@@ -531,6 +534,16 @@ function EditPanel({
         ) : null}
       </div>
 
+      <div>
+        <p className="label">Firma</p>
+        <div className="overflow-hidden rounded-xl border border-line [&_.mail-body]:min-h-28!">
+          <RichEditor value={signature} onChange={setSignature} fields={[]} templates={false} placeholder="Nombre, cargo, teléfono…" />
+        </div>
+        <p className="mt-1 text-xs text-ink-faint">
+          Se añade sola al final de cada correo que sale de este remitente. No hace falta escribirla en la campaña.
+        </p>
+      </div>
+
       <div className="flex justify-end">
         <Button
           type="button"
@@ -541,6 +554,7 @@ function EditPanel({
               label,
               fromName: fromName || null,
               replyTo: replyTo || null,
+              signatureHtml: signature.replace(/<[^>]*>|&nbsp;|\s/g, "") ? signature : null,
               dailyQuota,
               sendRatePerHour: rate,
               ...(smtpPassword.trim() ? { smtpPassword: smtpPassword.trim() } : {}),

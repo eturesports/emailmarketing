@@ -51,7 +51,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     // Cambiar el contenido de una campaña ya enviada falsearía el histórico:
     // lo que quedó en los buzones no se puede reescribir.
-    const touchesContent = Object.keys(fields).length > 0 || listIds !== undefined || viewIds !== undefined || senderIds !== undefined;
+    // El nombre es interno y se puede cambiar siempre.
+    const touchesContent = Object.keys(fields).some((key) => key !== "name") || listIds !== undefined || viewIds !== undefined || senderIds !== undefined;
     if (touchesContent && !EDITABLE.has(campaign.status)) {
       throw new ApiError(409, "Esta campaña ya se está enviando o se ha enviado, así que no se puede editar.");
     }

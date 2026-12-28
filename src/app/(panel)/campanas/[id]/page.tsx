@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CampaignActions } from "@/components/campaign-actions";
 import { parseSheetSource, sheetFieldKeys } from "@/lib/sheet-source";
 import { parseAutopilot } from "@/lib/autopilot";
 import Link from "next/link";
@@ -79,11 +80,14 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
               : (campaign.subject || "Sin asunto")
         }
         action={
-          <StatusBadge
-            status={campaign.status}
-            kind="campaign"
-            label={CAMPAIGN_STATUS_LABELS[campaign.status as CampaignStatus] ?? campaign.status}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              status={campaign.status}
+              kind="campaign"
+              label={CAMPAIGN_STATUS_LABELS[campaign.status as CampaignStatus] ?? campaign.status}
+            />
+            <CampaignActions id={campaign.id} name={campaign.name} afterDelete="/campanas" />
+          </div>
         }
       />
     </>
@@ -179,7 +183,6 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
         <CampaignEditor
           statusLabel={statusLabel}
           description={campaign.status === CAMPAIGN_STATUS.SCHEDULED ? description : "Borrador: no sale nada hasta que pulses «Enviar correos»."}
-          signature={user.signatureHtml}
           campaign={{
             id: campaign.id,
             name: campaign.name,

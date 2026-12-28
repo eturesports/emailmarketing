@@ -74,6 +74,8 @@ model Sender {
   fromEmail String  @unique
   fromName  String?
   replyTo   String?
+  /// Firma que se añade sola al final de cada correo que sale de este remitente.
+  signatureHtml String?
 
   /// GMAIL_API | SMTP_RELAY | RESEND (ver lib/constants.ts).
   transport String @default("GMAIL_API")

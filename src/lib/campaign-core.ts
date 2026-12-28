@@ -1,7 +1,7 @@
 import type { Campaign, Contact, Recipient, SequenceStep } from "@prisma/client";
 import { prisma } from "./db";
 import { CAMPAIGN_STATUS, RECIPIENT_STATUS } from "./constants";
-import { buildMergeContext, htmlToPlainText, renderTemplate } from "./merge";
+import { withSignature, buildMergeContext, htmlToPlainText, renderTemplate } from "./merge";
 import { prepareHtmlForSend, type MailIdentity } from "./tracking";
 import type { SendContext, SenderWithUser } from "./transport";
 import type { SenderCapacity } from "./quota";
@@ -119,6 +119,8 @@ export function renderForContact(
     threaded: boolean;
     /** Datos de su fila en la hoja enlazada: mandan sobre los de la ficha. */
     sheetData?: Record<string, string>;
+    /** Firma del remitente por el que sale este correo. */
+    signature?: string | null;
   },
 ): RenderedEmail {
   const context = buildMergeContext(contact, options.sheetData);
@@ -126,7 +128,7 @@ export function renderForContact(
   const rawSubject = step
     ? step.subject.trim() || (options.threaded ? `Re: ${campaign.subject}` : campaign.subject)
     : campaign.subject;
-  const rawHtml = step ? step.html : campaign.html;
+  const rawHtml = withSignature(step ? step.html : campaign.html, options.signature);
 
   // El asunto es texto plano, así que no se escapa; el HTML sí, para que el
   // valor de un campo no pueda inyectar marcado.

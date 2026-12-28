@@ -151,3 +151,16 @@ export function htmlToPlainText(html: string): string {
     .join("\n")
     .trim();
 }
+
+/**
+ * Añade la firma del remitente al final del mensaje (dentro del `<body>` si el
+ * mensaje es un documento entero). Se añade antes de combinar, así la firma
+ * también puede llevar etiquetas.
+ */
+export function withSignature(html: string, signature: string | null | undefined): string {
+  const text = signature?.trim();
+  if (!text) return html;
+  const block = `<br><div>${text}</div>`;
+  const end = html.search(/<\/body>/i);
+  return end >= 0 ? html.slice(0, end) + block + html.slice(end) : html + block;
+}

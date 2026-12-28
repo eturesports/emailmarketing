@@ -13,7 +13,7 @@ import {
 import { GoogleAuthError, describeError } from "./google";
 import { classifyGmailError } from "./gmail";
 import { ResendError, classifyResendError } from "./resend";
-import { buildMergeContext, htmlToPlainText, renderTemplate } from "./merge";
+import { buildMergeContext, htmlToPlainText, renderTemplate, withSignature } from "./merge";
 import { oneClickUnsubscribeUrl, prepareHtmlForSend } from "./tracking";
 import { openTransport, transportOf, transportReadiness, type SenderWithUser } from "./transport";
 import { getCapacity, quotaKeyFor, recordSend } from "./quota";
@@ -494,6 +494,7 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
         identity,
         threaded: true,
         sheetData: sheetData.get(contact.email),
+        signature: sender.signatureHtml,
       });
 
       try {
@@ -744,7 +745,7 @@ export async function sendTestEmail(
   // existe: si llevara el de un contacto real, pulsar «baja» lo daría de baja.
   const [base, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
   const html = prepareHtmlForSend({
-    html: renderTemplate(step ? step.html : campaign.html, mergeContext, { escape: true }),
+    html: renderTemplate(withSignature(step ? step.html : campaign.html, sender.signatureHtml), mergeContext, { escape: true }),
     trackingId: "",
     campaignId: campaign.id,
     unsubscribeToken: "prueba",

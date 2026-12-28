@@ -81,7 +81,6 @@ export function CampaignEditor({
   senderEmail,
   statusLabel,
   description,
-  signature,
 }: {
   campaign: EditableCampaign;
   lists: ListOption[];
@@ -95,7 +94,6 @@ export function CampaignEditor({
   statusLabel: string;
   description: string;
   /** Firma guardada por quien está editando. */
-  signature: string | null;
 }) {
   const router = useRouter();
   const [campaign, setCampaign] = useState(initial);
@@ -291,8 +289,12 @@ export function CampaignEditor({
     if (!confirm(`¿Borrar la campaña "${campaign.name}"?`)) return;
 
     const response = await fetch(`/api/campaigns/${campaign.id}`, { method: "DELETE" });
-    if (response.ok) router.push("/campanas");
-    else setMessage({ tone: "danger", text: "No se ha podido borrar la campaña." });
+    if (response.ok) {
+      router.push("/campanas");
+      return;
+    }
+    const data = await response.json().catch(() => ({}));
+    setMessage({ tone: "danger", text: data.error ?? "No se ha podido borrar la campaña." });
   }
 
   const canSend = campaign.subject.trim() && campaign.html.trim() && campaign.listIds.length + campaign.viewIds.length + (sheet?.syncedAt ? 1 : 0) > 0;
@@ -334,6 +336,21 @@ export function CampaignEditor({
         <div className="min-w-0">
           <Card className="overflow-visible">
             <div className="space-y-1 px-5 pb-3 pt-4 sm:px-6">
+              {/* Nombre */}
+              <div className="flex items-center gap-3">
+                <label htmlFor="name" className="w-16 shrink-0 text-sm text-ink-muted">
+                  Nombre
+                </label>
+                <input
+                  id="name"
+                  value={campaign.name.trim() === UNTITLED ? "" : campaign.name}
+                  maxLength={160}
+                  onChange={(event) => update("name", event.target.value || UNTITLED)}
+                  placeholder="Nombre de la campaña (si lo dejas vacío, se usa el asunto)"
+                  className="tap min-w-0 flex-1 border-0 bg-transparent py-2 text-sm font-medium text-ink outline-none placeholder:font-normal placeholder:text-ink-faint"
+                />
+              </div>
+
               {/* De */}
               <div className="flex items-start gap-3">
                 <span className="w-16 shrink-0 pt-2 text-sm text-ink-muted">De</span>
@@ -419,7 +436,7 @@ export function CampaignEditor({
                           setShowMenu(false);
                         }}
                       >
-                        {showFields ? "Ocultar los campos extra" : "Nombre, vista previa y respuesta"}
+                        {showFields ? "Ocultar los campos extra" : "Vista previa y respuesta"}
                       </button>
                       <button
                         type="button"
@@ -498,12 +515,6 @@ export function CampaignEditor({
               {showFields ? (
                 <div className="grid gap-3 border-t border-line-soft pb-1 pt-3 sm:grid-cols-2">
                   <div>
-                    <label className="label" htmlFor="name">
-                      Nombre interno
-                    </label>
-                    <Input id="name" value={campaign.name} onChange={(event) => update("name", event.target.value)} />
-                  </div>
-                  <div>
                     <label className="label" htmlFor="previewText">
                       Texto de vista previa
                     </label>
@@ -540,7 +551,6 @@ export function CampaignEditor({
               value={campaign.html}
               onChange={(html) => update("html", html)}
               fields={mergeFields}
-              signature={signature}
               onSubject={(subject) => {
                 if (!campaign.subject.trim()) update("subject", subject);
               }}

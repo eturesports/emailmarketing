@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CampaignActions } from "@/components/campaign-actions";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -162,6 +163,9 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                     </div>
                   ) : null}
                 </Link>
+                <div className="flex justify-end border-t border-line-soft px-3 py-1.5">
+                  <CampaignActions id={campaign.id} name={campaign.name} />
+                </div>
               </Card>
             );
           })}

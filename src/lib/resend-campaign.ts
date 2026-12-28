@@ -227,7 +227,7 @@ export async function processResendCampaign(
         message.trackingId,
         fromName,
         message.step,
-        { trackingBase, identity, threaded: false, sheetData: sheetData.get(message.contact.email) },
+        { trackingBase, identity, threaded: false, sheetData: sheetData.get(message.contact.email), signature: sender.signatureHtml },
       );
 
       items.push({
