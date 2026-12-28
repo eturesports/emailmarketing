@@ -19,6 +19,8 @@ type PanelData = {
     company: string | null;
     companyId: string | null;
     jobTitle: string | null;
+    team: string | null;
+    league: string | null;
     phone: string | null;
     country: string | null;
     status: string;
@@ -39,6 +41,8 @@ const EDITABLE = [
   { key: "lastName", label: "Apellidos" },
   { key: "company", label: "Universidad" },
   { key: "jobTitle", label: "Rol" },
+  { key: "team", label: "Equipo" },
+  { key: "league", label: "Liga" },
   { key: "phone", label: "Teléfono" },
   { key: "country", label: "País" },
 ] as const;

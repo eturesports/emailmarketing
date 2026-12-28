@@ -290,6 +290,8 @@ export function contactsToCsv(
     kind?: string | null;
     company: string | null;
     jobTitle: string | null;
+    team?: string | null;
+    league?: string | null;
     phone: string | null;
     country: string | null;
     status: string;
@@ -304,7 +306,7 @@ export function contactsToCsv(
     for (const key of Object.keys(safeParse(contact.customFields))) customKeys.add(key);
   }
 
-  const baseHeaders = ["email", "nombre", "apellidos", "tipo", "universidad", "rol", "telefono", "pais", "estado", "origen del permiso", "fecha del permiso", "alta"];
+  const baseHeaders = ["email", "nombre", "apellidos", "tipo", "universidad", "rol", "equipo", "liga", "telefono", "pais", "estado", "origen del permiso", "fecha del permiso", "alta"];
   const headers = [...baseHeaders, ...customKeys];
 
   const lines = [headers.map(csvCell).join(",")];
@@ -318,6 +320,8 @@ export function contactsToCsv(
       contactKindLabel(contact.kind) ?? "",
       contact.company ?? "",
       contact.jobTitle ?? "",
+      contact.team ?? "",
+      contact.league ?? "",
       contact.phone ?? "",
       contact.country ?? "",
       contact.status,

@@ -380,8 +380,11 @@ test("hoja enlazada: se envía con los datos de la hoja sin tocar la agenda", as
 
 test("tipo de contacto: coach con su universidad y su rol, player y parent", async () => {
   const { user } = await createCampaign(0);
-  const mapping = guessMapping(["Email", "University", "Role", "Tipo"]);
-  assert.deepEqual(mapping, { Email: "email", University: "company", Role: "jobTitle", Tipo: "kind" });
+  const mapping = guessMapping(["Email", "University", "Role", "Tipo", "Team", "League"]);
+  assert.deepEqual(mapping, { Email: "email", University: "company", Role: "jobTitle", Tipo: "kind", Team: "team", League: "league" });
+  assert.deepEqual(guessMapping(["Liga", "Equipo", "Teléfono", "Nombre", "Apellido"]), {
+    Liga: "league", Equipo: "team", Teléfono: "phone", Nombre: "firstName", Apellido: "lastName",
+  });
   assert.equal(parseContactKind("Head Coach"), "COACH");
   assert.equal(parseContactKind("Madre"), "PARENT");
   assert.equal(parseContactKind("lo que sea"), null);
@@ -393,7 +396,7 @@ test("tipo de contacto: coach con su universidad y su rol, player y parent", asy
     kind: "COACH",
     updateExisting: false,
     rows: [
-      { Email: "c1@x.test", University: "Texas Tech", Role: "Assistant Coach", Tipo: "" },
+      { Email: "c1@x.test", University: "Texas Tech", Role: "Assistant Coach", Tipo: "", Team: "Women's Soccer", League: "NCAA D1" },
       { Email: "p1@x.test", University: "", Role: "", Tipo: "Parent" },
       { Email: "ya@x.test", University: "", Role: "", Tipo: "" },
     ],
@@ -407,4 +410,7 @@ test("tipo de contacto: coach con su universidad y su rol, player y parent", asy
   ]);
   assert.equal(await prisma.contact.count({ where: contactWhere({ kind: "COACH" }) }), 1);
   assert.equal(await prisma.company.count({ where: { name: "Texas Tech" } }), 1);
+  const coach = await prisma.contact.findUniqueOrThrow({ where: { email: "c1@x.test" } });
+  assert.deepEqual([coach.team, coach.league], ["Women's Soccer", "NCAA D1"]);
+  assert.equal(renderTemplate("{{team}} ({{league}})", buildMergeContext(coach)), "Women's Soccer (NCAA D1)");
 });

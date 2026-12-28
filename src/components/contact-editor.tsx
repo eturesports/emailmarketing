@@ -15,6 +15,8 @@ export type ContactDetail = {
   kind: string | null;
   company: string | null;
   jobTitle: string | null;
+  team: string | null;
+  league: string | null;
   phone: string | null;
   country: string | null;
   notes: string | null;
@@ -66,6 +68,8 @@ export function ContactEditor({
       kind: form.kind || null,
       company: form.company || null,
       jobTitle: form.jobTitle || null,
+      team: form.team || null,
+      league: form.league || null,
       phone: form.phone || null,
       country: form.country || null,
       notes: form.notes || null,
@@ -175,6 +179,18 @@ export function ContactEditor({
                 value={form.jobTitle ?? ""}
                 onChange={(event) => update("jobTitle", event.target.value)}
               />
+            </div>
+            <div>
+              <label className="label" htmlFor="team">
+                Equipo
+              </label>
+              <Input id="team" value={form.team ?? ""} onChange={(event) => update("team", event.target.value)} />
+            </div>
+            <div>
+              <label className="label" htmlFor="league">
+                Liga
+              </label>
+              <Input id="league" value={form.league ?? ""} onChange={(event) => update("league", event.target.value)} />
             </div>
             <div>
               <label className="label" htmlFor="phone">

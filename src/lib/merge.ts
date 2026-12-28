@@ -53,6 +53,8 @@ export function buildMergeContext(contact: Contact, extra: MergeContext = {}): M
     fullName: [firstName, lastName].filter(Boolean).join(" "),
     company: contact.company ?? "",
     jobTitle: contact.jobTitle ?? "",
+    team: contact.team ?? "",
+    league: contact.league ?? "",
     phone: contact.phone ?? "",
     country: contact.country ?? "",
     language: contact.language ?? "",

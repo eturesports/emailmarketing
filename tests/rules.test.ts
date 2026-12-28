@@ -139,7 +139,7 @@ test("importar: las columnas se reconocen por parecido, pero el permiso sólo po
       "Email padres": "custom:Email padres",
       "Teléfono móvil": "phone",
       "Nombre completo": "firstName",
-      "Club / equipo": "company",
+      "Club / equipo": "team",
       Origen: "custom:Origen",
       Fecha: "custom:Fecha",
     },

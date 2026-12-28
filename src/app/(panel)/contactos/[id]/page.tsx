@@ -78,6 +78,8 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
           kind: contact.kind,
           company: contact.company,
           jobTitle: contact.jobTitle,
+          team: contact.team,
+          league: contact.league,
           phone: contact.phone,
           country: contact.country,
           notes: contact.notes,

@@ -75,6 +75,8 @@ export default async function ContactsPage({
           company: contact.company,
           companyId: contact.companyId,
           jobTitle: contact.jobTitle,
+          team: contact.team,
+          league: contact.league,
           phone: contact.phone,
           country: contact.country,
           consentSource: contact.consentSource,

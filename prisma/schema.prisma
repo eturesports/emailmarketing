@@ -119,6 +119,9 @@ model Contact {
   lastName  String?
   company   String?
   jobTitle  String?
+  /// Equipo (masculino, femenino, club…) y liga o división en la que compite.
+  team      String?
+  league    String?
   phone     String?
   country   String?
   language  String?

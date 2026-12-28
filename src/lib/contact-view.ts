@@ -8,6 +8,8 @@ export const CONTACT_COLUMNS = [
   { key: "tipo", label: "Tipo" },
   { key: "empresa", label: "Universidad" },
   { key: "cargo", label: "Rol" },
+  { key: "equipo", label: "Equipo" },
+  { key: "liga", label: "Liga" },
   { key: "telefono", label: "Teléfono" },
   { key: "pais", label: "País" },
   { key: "listas", label: "Listas" },
@@ -20,7 +22,7 @@ export const CONTACT_COLUMNS = [
 
 export type ContactColumn = (typeof CONTACT_COLUMNS)[number]["key"];
 
-export const DEFAULT_COLUMNS: ContactColumn[] = ["tipo", "empresa", "cargo", "listas", "estado", "alta"];
+export const DEFAULT_COLUMNS: ContactColumn[] = ["tipo", "empresa", "equipo", "liga", "cargo", "telefono", "estado"];
 
 const KEYS = new Set<string>(CONTACT_COLUMNS.map((column) => column.key));
 
@@ -41,6 +43,8 @@ export const CONTACT_SORTS = {
   tipo: "kind",
   empresa: "company",
   cargo: "jobTitle",
+  equipo: "team",
+  liga: "league",
   pais: "country",
   estado: "status",
   ultimo: "lastSentAt",
@@ -64,6 +68,8 @@ export const FILTER_FIELDS = [
   { key: "email", label: "Email", column: "email", kind: "text" },
   { key: "empresa", label: "Universidad", column: "company", kind: "text" },
   { key: "cargo", label: "Rol", column: "jobTitle", kind: "text" },
+  { key: "equipo", label: "Equipo", column: "team", kind: "text" },
+  { key: "liga", label: "Liga", column: "league", kind: "text" },
   { key: "telefono", label: "Teléfono", column: "phone", kind: "text" },
   { key: "pais", label: "País", column: "country", kind: "text" },
   { key: "permiso", label: "Origen del permiso", column: "consentSource", kind: "text" },

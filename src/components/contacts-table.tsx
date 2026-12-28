@@ -36,6 +36,8 @@ export type ContactRow = {
   company: string | null;
   companyId: string | null;
   jobTitle: string | null;
+  team: string | null;
+  league: string | null;
   phone: string | null;
   country: string | null;
   consentSource: string | null;
@@ -454,6 +456,8 @@ export function ContactsTable({
                   {show("tipo") ? SortTh({ column: "tipo", children: "Tipo" }) : null}
                   {show("empresa") ? SortTh({ column: "empresa", children: "Universidad" }) : null}
                   {show("cargo") ? SortTh({ column: "cargo", children: "Rol" }) : null}
+                  {show("equipo") ? SortTh({ column: "equipo", children: "Equipo" }) : null}
+                  {show("liga") ? SortTh({ column: "liga", children: "Liga" }) : null}
                   {show("telefono") ? <Th>Teléfono</Th> : null}
                   {show("pais") ? SortTh({ column: "pais", children: "País" }) : null}
                   {show("listas") ? <Th>Listas</Th> : null}
@@ -519,6 +523,8 @@ export function ContactsTable({
                         </Td>
                       ) : null}
                       {show("cargo") ? <Td className="text-sm text-ink-muted">{contact.jobTitle ?? "—"}</Td> : null}
+                      {show("equipo") ? <Td className="text-sm text-ink-muted">{contact.team ?? "—"}</Td> : null}
+                      {show("liga") ? <Td className="text-sm text-ink-muted">{contact.league ?? "—"}</Td> : null}
                       {show("telefono") ? <Td className="text-sm text-ink-muted">{contact.phone ?? "—"}</Td> : null}
                       {show("pais") ? <Td className="text-sm text-ink-muted">{contact.country ?? "—"}</Td> : null}
                       {show("listas") ? (
@@ -658,6 +664,9 @@ export function NewContactForm({ lists }: { lists: ListOption[] }) {
         kind: String(form.get("kind") ?? "") || undefined,
         company: String(form.get("company") ?? "") || undefined,
         jobTitle: String(form.get("jobTitle") ?? "") || undefined,
+        team: String(form.get("team") ?? "") || undefined,
+        league: String(form.get("league") ?? "") || undefined,
+        phone: String(form.get("phone") ?? "") || undefined,
         consentSource: String(form.get("consentSource") ?? "") || undefined,
         consentAt: String(form.get("consentAt") ?? "") || undefined,
         listIds,
@@ -740,6 +749,24 @@ export function NewContactForm({ lists }: { lists: ListOption[] }) {
               </label>
               <Input id="new-role" name="jobTitle" placeholder="Head coach, assistant coach…" />
             </div>
+            <div>
+              <label className="label" htmlFor="new-team">
+                Equipo
+              </label>
+              <Input id="new-team" name="team" />
+            </div>
+            <div>
+              <label className="label" htmlFor="new-league">
+                Liga
+              </label>
+              <Input id="new-league" name="league" />
+            </div>
+          </div>
+          <div>
+            <label className="label" htmlFor="new-phone">
+              Teléfono
+            </label>
+            <Input id="new-phone" name="phone" type="tel" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
