@@ -3,31 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Alert, Button, Card, Checkbox, Input, Textarea } from "./ui";
-import { Modal } from "./modal";
-import { IconList, IconPlus, IconTrash } from "./icons";
+import { Alert, Button, Card, Input, Textarea } from "./ui";
+import { IconList, IconPlus } from "./icons";
+import { ColorPicker, LIST_COLORS, ListActions, type ListSummary } from "./list-actions";
+
+export type { ListSummary };
 import { formatNumber } from "@/lib/utils";
-
-const PRESET_COLORS = ["#9f1b20", "#34d399", "#fbbf24", "#f87171", "#818cf8", "#f472b6", "#a3e635", "#fb923c"];
-
-export type ListSummary = {
-  id: string;
-  name: string;
-  description: string | null;
-  color: string;
-  contactCount: number;
-  campaignCount: number;
-};
 
 export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[]; canDeleteContacts: boolean }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [color, setColor] = useState(PRESET_COLORS[0]);
-  const [removing, setRemoving] = useState<ListSummary | null>(null);
-  const [withContacts, setWithContacts] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [color, setColor] = useState(LIST_COLORS[0]);
   const [notice, setNotice] = useState<string | null>(null);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
@@ -58,27 +46,6 @@ export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[
     router.refresh();
   }
 
-  async function remove() {
-    if (!removing) return;
-    setDeleting(true);
-    setError(null);
-    const response = await fetch(`/api/lists/${removing.id}${withContacts ? "?contacts=1" : ""}`, { method: "DELETE" });
-    const data = await response.json().catch(() => ({}));
-    setDeleting(false);
-    if (!response.ok) {
-      setError(data.error ?? "No se ha podido eliminar la lista.");
-      setRemoving(null);
-      return;
-    }
-    setNotice(
-      withContacts
-        ? `Lista «${removing.name}» eliminada, con ${formatNumber(data.deletedContacts ?? 0)} contacto(s) que solo estaban en ella.`
-        : `Lista «${removing.name}» eliminada. Sus contactos siguen en Contactos.`,
-    );
-    setRemoving(null);
-    router.refresh();
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
@@ -100,22 +67,7 @@ export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[
               </div>
               <div>
                 <span className="label">Color</span>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {PRESET_COLORS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setColor(preset)}
-                      aria-label={`Color ${preset}`}
-                      aria-pressed={color === preset}
-                      className="size-6 rounded-full border-2 transition-transform hover:scale-110"
-                      style={{
-                        backgroundColor: preset,
-                        borderColor: color === preset ? "#1d1d1f" : "transparent",
-                      }}
-                    />
-                  ))}
-                </div>
+                <ColorPicker value={color} onChange={setColor} />
               </div>
             </div>
 
@@ -143,40 +95,6 @@ export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[
       ) : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
 
-      {removing ? (
-        <Modal
-          title={`Eliminar la lista «${removing.name}»`}
-          onClose={() => setRemoving(null)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setRemoving(null)}>
-                Cancelar
-              </Button>
-              <Button variant="danger" disabled={deleting} onClick={remove}>
-                {deleting ? "Eliminando…" : withContacts ? "Eliminar lista y contactos" : "Eliminar lista"}
-              </Button>
-            </>
-          }
-        >
-          <div className="space-y-3 text-sm">
-            <p>
-              La lista desaparece por completo{removing.campaignCount > 0 ? `, también de las campañas que la usan (${removing.campaignCount})` : ""}. No se puede
-              deshacer.
-            </p>
-            {canDeleteContacts ? (
-              <Checkbox
-                checked={withContacts}
-                onChange={(event) => setWithContacts(event.target.checked)}
-                label="Borrar también sus contactos de la agenda"
-                description={`Tiene ${formatNumber(removing.contactCount)}. Solo se borran los que no están en ninguna otra lista, y se pierde su historial de envíos. Las bajas y los rebotes se siguen recordando.`}
-              />
-            ) : (
-              <p className="text-ink-muted">Sus contactos siguen en Contactos.</p>
-            )}
-          </div>
-        </Modal>
-      ) : null}
-
       {lists.length === 0 ? (
         <Card>
           <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
@@ -200,18 +118,6 @@ export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[
                     </h3>
                   </Link>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWithContacts(false);
-                    setNotice(null);
-                    setRemoving(list);
-                  }}
-                  aria-label={`Eliminar ${list.name}`}
-                  className="tap shrink-0 rounded p-1 text-ink-faint hover:text-danger"
-                >
-                  <IconTrash size={15} />
-                </button>
               </div>
 
               {list.description ? (
@@ -228,6 +134,10 @@ export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[
                   Usada en {list.campaignCount} campaña(s)
                 </p>
               ) : null}
+
+              <div className="-mx-2 -mb-2 mt-3 flex justify-end border-t border-line-soft pt-2">
+                <ListActions list={list} canDeleteContacts={canDeleteContacts} onDeleted={setNotice} />
+              </div>
             </Card>
           ))}
         </div>

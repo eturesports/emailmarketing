@@ -20,7 +20,7 @@ export async function GET(request: NextRequest, { params }: Params) {
 
     const found = await prisma.campaign.findUnique({ where: { id }, include: { sender: { select: { signatureHtml: true } } } });
     // Con la firma del remitente principal, como saldrá.
-    const campaign = found ? { ...found, html: withSignature(found.html, found.sender.signatureHtml) } : null;
+    const campaign = found ? { ...found, html: withSignature(found.html, found.includeSignature ? found.sender.signatureHtml : null) } : null;
     if (!campaign) throw new ApiError(404, "La campaña no existe.");
 
     const index = Math.max(0, Number.parseInt(request.nextUrl.searchParams.get("i") ?? "0", 10) || 0);

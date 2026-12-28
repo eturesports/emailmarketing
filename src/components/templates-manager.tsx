@@ -112,7 +112,7 @@ export function TemplatesManager({ templates }: { templates: TemplateSummary[] }
                     type="button"
                     onClick={() => remove(template)}
                     aria-label={`Borrar ${template.name}`}
-                    className="shrink-0 rounded p-1 text-ink-faint opacity-0 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                    className="tap shrink-0 rounded p-1 text-ink-faint hover:text-danger"
                   >
                     <IconTrash size={15} />
                   </button>

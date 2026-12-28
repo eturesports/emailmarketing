@@ -20,6 +20,7 @@ const schema = z.object({
   trackOpens: z.boolean().optional(),
   trackClicks: z.boolean().optional(),
   includeUnsubscribe: z.boolean().optional(),
+  includeSignature: z.boolean().optional(),
   businessHoursOnly: z.boolean().optional(),
   sendRatePerHour: z.number().int().min(10).max(20000).optional(),
   /** Horario propio; null lo quita y vuelve al horario fijo. */

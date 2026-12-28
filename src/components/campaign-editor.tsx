@@ -26,6 +26,7 @@ export type EditableCampaign = {
   trackOpens: boolean;
   trackClicks: boolean;
   includeUnsubscribe: boolean;
+  includeSignature: boolean;
   businessHoursOnly: boolean;
   autopilot: Autopilot | null;
   sendRatePerHour: number;
@@ -229,6 +230,7 @@ export function CampaignEditor({
         trackOpens: campaign.trackOpens,
         trackClicks: campaign.trackClicks,
         includeUnsubscribe: campaign.includeUnsubscribe,
+        includeSignature: campaign.includeSignature,
         businessHoursOnly: campaign.businessHoursOnly,
         autopilot: campaign.autopilot,
         sendRatePerHour: campaign.sendRatePerHour,
@@ -678,6 +680,13 @@ export function CampaignEditor({
                 <p className="text-xs text-ink-faint">
                   {usesResend ? "Obligatorio al enviar por Resend." : "Pie con vuestra dirección y el enlace para darse de baja."}
                 </p>
+              </li>
+              <li className="py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm">Firma del remitente</span>
+                  <Switch label="Firma del remitente" checked={campaign.includeSignature} onChange={(next) => update("includeSignature", next)} />
+                </div>
+                <p className="text-xs text-ink-faint">Añade al final la firma guardada en cada remitente. Se escribe en Remitentes.</p>
               </li>
             </ul>
             {!usesResend && !campaign.includeUnsubscribe ? (

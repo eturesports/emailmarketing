@@ -57,6 +57,22 @@ export function ContactViews({
     router.refresh();
   }
 
+  async function rename(view: SavedViewOption) {
+    const next = prompt("Nuevo nombre de la vista", view.name)?.trim();
+    if (!next || next === view.name) return;
+    const response = await fetch(`/api/views/${view.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: next }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      alert(data.error ?? "No se ha podido cambiar el nombre.");
+      return;
+    }
+    router.refresh();
+  }
+
   async function remove(view: SavedViewOption) {
     if (!confirm(`¿Borrar la vista «${view.name}»? Los contactos no se tocan.`)) return;
     const response = await fetch(`/api/views/${view.id}`, { method: "DELETE" });
@@ -87,6 +103,15 @@ export function ContactViews({
           )}
         >
           <Link href={`/contactos?${view.query}`}>{view.name}</Link>
+          <button
+            type="button"
+            onClick={() => rename(view)}
+            aria-label={`Cambiar el nombre de la vista ${view.name}`}
+            title="Cambiar el nombre"
+            className="rounded px-1 text-ink-faint hover:text-brand"
+          >
+            ✎
+          </button>
           <button
             type="button"
             onClick={() => remove(view)}

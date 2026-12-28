@@ -194,6 +194,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             trackOpens: campaign.trackOpens,
             trackClicks: campaign.trackClicks,
             includeUnsubscribe: campaign.includeUnsubscribe,
+            includeSignature: campaign.includeSignature,
             businessHoursOnly: campaign.businessHoursOnly,
             autopilot: parseAutopilot(campaign.autopilot),
             sendRatePerHour: campaign.sendRatePerHour,

@@ -107,7 +107,7 @@ export type RenderedEmail = {
 export function renderForContact(
   campaign: Pick<
     Campaign,
-    "id" | "subject" | "html" | "previewText" | "trackOpens" | "trackClicks" | "includeUnsubscribe"
+    "id" | "subject" | "html" | "previewText" | "trackOpens" | "trackClicks" | "includeUnsubscribe" | "includeSignature"
   >,
   contact: Contact,
   trackingId: string,
@@ -128,7 +128,7 @@ export function renderForContact(
   const rawSubject = step
     ? step.subject.trim() || (options.threaded ? `Re: ${campaign.subject}` : campaign.subject)
     : campaign.subject;
-  const rawHtml = withSignature(step ? step.html : campaign.html, options.signature);
+  const rawHtml = withSignature(step ? step.html : campaign.html, campaign.includeSignature ? options.signature : null);
 
   // El asunto es texto plano, así que no se escapa; el HTML sí, para que el
   // valor de un campo no pueda inyectar marcado.

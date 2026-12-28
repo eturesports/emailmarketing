@@ -336,6 +336,8 @@ model Campaign {
   trackOpens         Boolean @default(true)
   trackClicks        Boolean @default(true)
   includeUnsubscribe Boolean @default(true)
+  /// Si se añade la firma del remitente al final de los correos.
+  includeSignature Boolean @default(true)
 
   /// Enviar sólo en horario laboral de Estados Unidos (ver lib/send-window.ts).
   businessHoursOnly Boolean @default(true)

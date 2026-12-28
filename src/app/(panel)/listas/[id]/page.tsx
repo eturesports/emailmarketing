@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
+import { ListActions } from "@/components/list-actions";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, Table, Td, Th } from "@/components/ui";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
 import { CONTACT_STATUS, CONTACT_STATUS_LABELS, type ContactStatus } from "@/lib/constants";
@@ -20,7 +21,7 @@ export default async function ListDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ page?: string }>;
 }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
   const page = Math.max(1, Number.parseInt((await searchParams).page ?? "1", 10) || 1);
 
@@ -68,6 +69,11 @@ export default async function ListDetailPage({
               Ver en contactos
             </LinkButton>
             <LinkButton href={`/campanas/nueva?listId=${list.id}`}>Enviar campaña</LinkButton>
+            <ListActions
+              canDeleteContacts={isAdmin(user)}
+              afterDelete="/listas"
+              list={{ id: list.id, name: list.name, description: list.description, color: list.color, contactCount: total, campaignCount: campaigns.length }}
+            />
           </>
         }
       />

@@ -411,6 +411,15 @@ test("la firma del remitente se añade sola al final, antes del pie de baja", as
   assert.ok(html.includes("Firma de N0 FIN"));
   assert.ok(html.indexOf("Hello") < html.indexOf("Firma de N0 FIN"));
   assert.ok(html.indexOf("Firma de N0 FIN") < html.toLowerCase().lastIndexOf("unsubscribe"));
+
+  // Desactivada en la campaña, no sale.
+  const off = await createCampaign(1);
+  await prisma.sender.update({ where: { id: off.sender.id }, data: { signatureHtml: "<p>Firma FIN</p>" } });
+  await prisma.campaign.update({ where: { id: off.campaign.id }, data: { includeSignature: false } });
+  const resendOff = fakeResend();
+  await buildQueue(off.campaign.id);
+  await processCampaign(off.campaign.id);
+  assert.ok(!resendOff.calls[0].emails[0].html.includes("Firma FIN"));
   assert.equal(withSignature("<html><body><p>a</p></body></html>", " <b>x</b> "), "<html><body><p>a</p><br><div><b>x</b></div></body></html>");
   assert.equal(withSignature("<p>a</p>", "  "), "<p>a</p>");
 });

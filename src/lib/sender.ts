@@ -745,7 +745,7 @@ export async function sendTestEmail(
   // existe: si llevara el de un contacto real, pulsar «baja» lo daría de baja.
   const [base, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
   const html = prepareHtmlForSend({
-    html: renderTemplate(withSignature(step ? step.html : campaign.html, sender.signatureHtml), mergeContext, { escape: true }),
+    html: renderTemplate(withSignature(step ? step.html : campaign.html, campaign.includeSignature ? sender.signatureHtml : null), mergeContext, { escape: true }),
     trackingId: "",
     campaignId: campaign.id,
     unsubscribeToken: "prueba",
