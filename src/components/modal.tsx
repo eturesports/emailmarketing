@@ -26,21 +26,30 @@ export function Modal({
 
   useEffect(() => setMounted(true), []);
 
+  // La función de cerrar cambia en cada pintado de quien abre la ventana; se
+  // guarda aparte para que el efecto de abajo corra una sola vez. Si corriese
+  // en cada pintado, le quitaría el foco al campo en el que se escribe.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+
   useEffect(() => {
     if (!mounted) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") close.current();
     };
     document.addEventListener("keydown", onKey);
     // La página de debajo no se desplaza mientras la ventana está abierta.
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    panel.current?.focus();
+    // Un campo con el foco puesto al abrir lo conserva.
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previous;
     };
-  }, [mounted, onClose]);
+  }, [mounted]);
 
   if (!mounted) return null;
 
