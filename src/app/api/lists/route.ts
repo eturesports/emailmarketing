@@ -20,6 +20,7 @@ export async function GET() {
     await requireApiUser();
 
     const lists = await prisma.contactList.findMany({
+      where: { sheetCampaignId: null },
       orderBy: { name: "asc" },
       include: { _count: { select: { memberships: true } } },
     });

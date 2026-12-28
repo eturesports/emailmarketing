@@ -13,7 +13,7 @@ export default async function ImportPage() {
   await requireUser();
 
   const [lists, history] = await Promise.all([
-    prisma.contactList.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.contactList.findMany({ where: { sheetCampaignId: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.importJob.findMany({
       orderBy: { createdAt: "desc" },
       take: 8,

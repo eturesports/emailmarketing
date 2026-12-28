@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { sheetDataFor } from "@/lib/sheet-source";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, isAdmin, requireApiUser } from "@/lib/auth";
@@ -61,7 +62,8 @@ export async function POST(request: NextRequest, { params }: Params) {
           include: { contact: true },
         });
 
-        await sendTestEmail(campaign, email, sample?.contact ?? null);
+        const sheetData = sample ? (await sheetDataFor(id, [sample.contact.email])).get(sample.contact.email) : undefined;
+        await sendTestEmail(campaign, email, sample?.contact ?? null, null, sheetData);
         return { ok: true, message: `Prueba enviada a ${email}.` };
       }
 

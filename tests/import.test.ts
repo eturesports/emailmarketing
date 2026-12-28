@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import * as XLSX from "xlsx";
-import { createCampaign, prisma, reset } from "./helpers";
+import { createCampaign, fakeResend, prisma, reset } from "./helpers";
 import { Prisma } from "@prisma/client";
 import { guessMapping, parseSpreadsheet } from "../src/lib/spreadsheet";
 
 import { runImport, buildSampleCsv } from "../src/lib/import";
+import { clearSheetPeople, ensureSheetList, saveSheetPeople, sheetDataFor, sheetHeaders, sheetPeople } from "../src/lib/sheet-source";
+import { contactWhere } from "../src/lib/contact-filter";
+import { buildQueue, processCampaign } from "../src/lib/sender";
+import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
 import { syncCompanies } from "../src/lib/company";
 import { resubscribeByToken, unsubscribeByToken } from "../src/lib/unsubscribe";
@@ -298,4 +302,77 @@ test("piloto automático: fuera de horario la campaña espera, y el tope diario 
   assert.equal(await allowanceForThisPass(capped, 50), 0);
   const full = await sendWindow(capped);
   assert.match(full.open ? "" : full.message, /^Tope de 2 correos al día de la campaña alcanzado/);
+});
+
+test("hoja enlazada: se envía con los datos de la hoja sin tocar la agenda", async () => {
+  const { campaign } = await createCampaign(0);
+  await prisma.contact.create({
+    data: { email: "ya@x.test", firstName: "Agenda", consentSource: "Evento", consentAt: new Date("2026-02-02") },
+  });
+  await prisma.suppression.create({ data: { email: "baja@x.test", status: "UNSUBSCRIBED" } });
+
+  const found = sheetHeaders([[], ["Email", "First Name", "Team", "Team"], ["ya@x.test", "Hoja", "Rojo", "x"]]);
+  assert.deepEqual(found, { headerRow: 1, headers: ["Email", "First Name", "Team", "Team (4)"] });
+
+  const source = {
+    headerRow: 1,
+    headers: found!.headers,
+    mapping: { Email: "email", "First Name": "firstName", Team: "custom:Team", "Team (4)": "ignore" },
+    consentDate: "2026-05-01",
+    dateOrder: "DMY" as const,
+  };
+  const { people, invalid } = sheetPeople(
+    [[], ["Email", "First Name", "Team"], ["YA@x.test", "Hoja", "Rojo"], ["nueva@x.test", "Ana", "Azul"], ["mal", "x"], ["baja@x.test"], ["nueva@x.test", "Otra"], []],
+    0,
+    source,
+  );
+  assert.equal(invalid, 1);
+  assert.deepEqual(people.map((person) => person.email), ["ya@x.test", "nueva@x.test", "baja@x.test"]);
+  assert.deepEqual(people[1].data, { firstName: "Ana", Team: "Azul" });
+
+  const listId = await ensureSheetList(campaign.id);
+  const saved = await saveSheetPeople(campaign.id, listId, people, "Formulario");
+  assert.deepEqual(saved, { people: 3, created: 2, withoutConsent: 0 });
+
+  // La ficha de quien ya estaba no cambia; los nuevos nacen sin datos y fuera de la agenda.
+  const contacts = await prisma.contact.findMany({ orderBy: { email: "asc" } });
+  assert.deepEqual(
+    contacts.map((contact) => [contact.email, contact.firstName, contact.source, contact.status, contact.consentSource]),
+    [
+      ["baja@x.test", null, "sheet", "UNSUBSCRIBED", "Formulario"],
+      ["nueva@x.test", null, "sheet", "SUBSCRIBED", "Formulario"],
+      ["ya@x.test", "Agenda", "manual", "SUBSCRIBED", "Evento"],
+    ],
+  );
+  assert.equal(await prisma.contact.count({ where: contactWhere({}) }), 1);
+
+  // La cola deja fuera la baja, y el correo sale con los datos de la hoja.
+  const queue = await buildQueue(campaign.id);
+  assert.equal(queue.total, 2);
+  const data = await sheetDataFor(campaign.id, ["ya@x.test"]);
+  const context = buildMergeContext(contacts[2], data.get("ya@x.test"));
+  assert.equal(renderTemplate("Hola {{firstName}} del {{Team}}", context), "Hola Hoja del Rojo");
+
+  const resend = fakeResend();
+  await processCampaign(campaign.id);
+  const subjects = Object.fromEntries(resend.calls.flatMap((call) => call.emails).map((email) => [email.to[0], email.subject]));
+  assert.deepEqual(subjects, { "ya@x.test": "Hi Hoja", "nueva@x.test": "Hi Ana" });
+
+  // Volver a guardar no duplica; vaciar deja la lista sin nadie.
+  await saveSheetPeople(campaign.id, listId, people, "Formulario");
+  assert.equal(await prisma.sheetRow.count(), 3);
+  await clearSheetPeople(campaign.id);
+  assert.equal(await prisma.listMembership.count({ where: { listId } }), 0);
+
+  // Importar de verdad a alguien que venía de una hoja lo pasa a la agenda.
+  await runImport({
+    rows: [{ e: "nueva@x.test" }],
+    mapping: { e: "email" },
+    listIds: [],
+    updateExisting: false,
+    consentSource: "Formulario",
+    filename: "a.csv",
+    userId: null,
+  } as never);
+  assert.equal(await prisma.contact.count({ where: contactWhere({}) }), 2);
 });

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { parsePastedEmails } from "@/lib/paste";
 import { formatNumber } from "@/lib/utils";
 import { Modal } from "./modal";
-import { SheetRecipients } from "./sheet-recipients";
+import { type SheetInfo, SheetRecipients } from "./sheet-recipients";
 import { Alert, Button, Input, LinkButton, Spinner } from "./ui";
 import { IconList, IconUpload, IconUsers } from "./icons";
 
@@ -29,6 +29,9 @@ const ROW =
  * permiso: sin eso un contacto se guarda, pero no recibe campañas.
  */
 export function RecipientsDialog({
+  campaignId,
+  sheet,
+  onSheetFields,
   lists,
   views,
   listIds,
@@ -39,6 +42,10 @@ export function RecipientsDialog({
   onAddList,
   onClose,
 }: {
+  campaignId: string;
+  sheet: SheetInfo | null;
+  /** Las columnas de la hoja enlazada, para ofrecerlas en el editor al momento. */
+  onSheetFields: (fields: string[]) => void;
   lists: ListOption[];
   views: ViewOption[];
   listIds: string[];
@@ -47,10 +54,10 @@ export function RecipientsDialog({
   onToggleList: (id: string) => void;
   onToggleView: (id: string) => void;
   /** Una lista recién creada aquí queda elegida en la campaña. */
-  onAddList: (id: string, newFields?: string[]) => void;
+  onAddList: (id: string) => void;
   onClose: () => void;
 }) {
-  const [source, setSource] = useState<Source>("listas");
+  const [source, setSource] = useState<Source>(sheet ? "hoja" : "listas");
 
   return (
     <Modal
@@ -141,7 +148,7 @@ export function RecipientsDialog({
 
           {source === "pegar" ? <PasteForm onAddList={onAddList} onDone={() => setSource("listas")} /> : null}
 
-          {source === "hoja" ? <SheetRecipients onAddList={onAddList} onDone={() => setSource("listas")} /> : null}
+          {source === "hoja" ? <SheetRecipients campaignId={campaignId} sheet={sheet} onFields={onSheetFields} onAddList={onAddList} /> : null}
 
           {source === "csv" ? (
             <div className="space-y-3">

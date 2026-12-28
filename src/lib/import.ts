@@ -130,6 +130,11 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
           await prisma.contact.update({ where: { id: existing.id }, data: retiredFields(fileStatus) });
         }
 
+        // Importado de verdad, deja de ser alguien que sólo estaba en una hoja enlazada.
+        if (existing.source === "sheet") {
+          await prisma.contact.update({ where: { id: existing.id }, data: { source: "import" } });
+        }
+
         if (!updateExisting) {
           skipped += 1;
           await linkToLists(existing.id, listIds);

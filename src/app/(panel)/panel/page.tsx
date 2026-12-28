@@ -34,10 +34,11 @@ export default async function DashboardPage() {
     activeCampaigns,
     aggregate,
   ] = await Promise.all([
-    prisma.contact.count(),
-    prisma.contact.count({ where: { status: CONTACT_STATUS.SUBSCRIBED } }),
+    // La agenda: sin quien sólo está en una hoja enlazada a una campaña.
+    prisma.contact.count({ where: { source: { not: "sheet" } } }),
+    prisma.contact.count({ where: { status: CONTACT_STATUS.SUBSCRIBED, source: { not: "sheet" } } }),
     prisma.contact.count({ where: { status: CONTACT_STATUS.UNSUBSCRIBED } }),
-    prisma.contactList.count(),
+    prisma.contactList.count({ where: { sheetCampaignId: null } }),
     prisma.sender.findMany({ where: { isActive: true } }),
     prisma.campaign.findMany({
       orderBy: { updatedAt: "desc" },

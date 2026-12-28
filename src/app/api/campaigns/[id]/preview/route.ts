@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { sheetDataFor } from "@/lib/sheet-source";
 import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest, { params }: Params) {
       };
     }
 
-    const context = buildMergeContext(contact);
+    const context = buildMergeContext(contact, (await sheetDataFor(id, [contact.email])).get(contact.email));
 
     // Para el aviso se revisa una muestra de hasta 200 destinatarios: recorrer
     // la lista entera en cada previsualización sería innecesariamente caro.
@@ -53,7 +54,8 @@ export async function GET(request: NextRequest, { params }: Params) {
       include: { contact: true },
       take: 200,
     });
-    const contexts = sample.map((entry) => buildMergeContext(entry.contact));
+    const sheetData = await sheetDataFor(id, sample.map((entry) => entry.contact.email));
+    const contexts = sample.map((entry) => buildMergeContext(entry.contact, sheetData.get(entry.contact.email)));
     const unresolved = [
       ...new Set([
         ...findUnresolvedTags(campaign.subject, contexts),

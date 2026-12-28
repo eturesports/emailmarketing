@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
         take: FETCH,
       }),
       prisma.contactList.findMany({
-        where: { name: has(q) },
+        where: { name: has(q), sheetCampaignId: null },
         select: { id: true, name: true, description: true },
         orderBy: { name: "asc" },
         take: FETCH,

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { sheetDataFor } from "@/lib/sheet-source";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { buildMergeContext, renderTemplate } from "@/lib/merge";
@@ -38,7 +39,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   });
 
   const context = sample
-    ? buildMergeContext(sample.contact)
+    ? buildMergeContext(sample.contact, (await sheetDataFor(id, [sample.contact.email])).get(sample.contact.email))
     : { firstname: "Nombre", lastname: "Apellido", email: "ejemplo@eturesports.com", fullname: "Nombre Apellido" };
 
   const subject = renderTemplate(step.subject.trim() || campaign.subject, context);

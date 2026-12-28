@@ -83,8 +83,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (listIds || viewIds) {
       if (listIds) {
         await prisma.campaignList.deleteMany({ where: { campaignId: id } });
-        if (listIds.length > 0) {
-          await prisma.campaignList.createMany({ data: listIds.map((listId) => ({ campaignId: id, listId })) });
+        // La lista interna de la hoja enlazada no la elige el editor: se conserva siempre.
+        const sheetList = await prisma.contactList.findUnique({ where: { sheetCampaignId: id }, select: { id: true } });
+        const chosen = await prisma.contactList.findMany({
+          where: { id: { in: listIds }, sheetCampaignId: null },
+          select: { id: true },
+        });
+        const all = [...chosen.map((list) => list.id), ...(sheetList ? [sheetList.id] : [])];
+        if (all.length > 0) {
+          await prisma.campaignList.createMany({ data: all.map((listId) => ({ campaignId: id, listId })) });
         }
       }
       // Recalcular la cola mantiene actualizado el recuento de destinatarios

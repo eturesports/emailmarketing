@@ -45,7 +45,7 @@ export default async function ContactsPage({
       include: { memberships: { include: { list: { select: { id: true, name: true, color: true } } } } },
     }),
     prisma.contact.count({ where }),
-    prisma.contactList.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.contactList.findMany({ where: { sheetCampaignId: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.savedView.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true, query: true } }),
     companyId ? prisma.company.findUnique({ where: { id: companyId }, select: { id: true, name: true } }) : null,
   ]);

@@ -40,7 +40,7 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
         },
       },
     }),
-    prisma.contactList.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.contactList.findMany({ where: { sheetCampaignId: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
 
   if (!contact) notFound();

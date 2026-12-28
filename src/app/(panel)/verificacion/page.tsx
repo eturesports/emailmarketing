@@ -93,7 +93,7 @@ export default async function VerificationPage({ searchParams }: { searchParams:
 
   if (view === "listas") {
     const [lists, counts] = await Promise.all([
-      prisma.contactList.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+      prisma.contactList.findMany({ where: { sheetCampaignId: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
       prisma.$queryRaw<Array<{ listId: string; verification: string; total: bigint }>>`
         SELECT m."listId", c.verification, count(*) AS total
         FROM "ListMembership" m JOIN "Contact" c ON c.id = m."contactId"

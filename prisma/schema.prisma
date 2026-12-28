@@ -243,8 +243,24 @@ model ContactList {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Lista interna de una campaña enlazada a una hoja de Google: quiénes son
+  /// las personas de la hoja. No se enseña en «Listas» (ver lib/sheet-source.ts).
+  sheetCampaignId String?   @unique
+  sheetCampaign   Campaign? @relation("HojaDeCampana", fields: [sheetCampaignId], references: [id], onDelete: Cascade)
+
   memberships   ListMembership[]
   campaignLists CampaignList[]
+}
+
+/// Los datos de una fila de la hoja enlazada a una campaña, por dirección. Con
+/// ellos se personaliza el correo; no pasan a la ficha del contacto.
+model SheetRow {
+  campaignId String
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  email      String
+  data       Json
+
+  @@id([campaignId, email])
 }
 
 model ListMembership {
@@ -342,6 +358,12 @@ model Campaign {
   recipients Recipient[]
   events     Event[]
   batches    SendBatch[]
+
+  /// Hoja de Google de la que salen los destinatarios, si la campaña envía
+  /// directamente desde una (ver lib/sheet-source.ts).
+  sheetSource Json?
+  sheetRows   SheetRow[]
+  sheetList   ContactList? @relation("HojaDeCampana")
 
   @@index([status])
   @@index([scheduledAt])

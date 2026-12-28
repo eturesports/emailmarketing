@@ -12,6 +12,7 @@ export default async function ListsPage() {
   await requireUser();
 
   const lists = await prisma.contactList.findMany({
+    where: { sheetCampaignId: null },
     orderBy: { name: "asc" },
     include: { _count: { select: { memberships: true, campaignLists: true } } },
   });

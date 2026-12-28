@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { parseSheetSource, sheetFieldKeys } from "@/lib/sheet-source";
 import { parseAutopilot } from "@/lib/autopilot";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -106,6 +107,8 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
 
     const [lists, senderAccounts, sampleContacts] = await Promise.all([
       prisma.contactList.findMany({
+        // La lista interna de una hoja enlazada no se elige a mano.
+        where: { sheetCampaignId: null },
         orderBy: { name: "asc" },
         include: {
           _count: {
@@ -149,9 +152,26 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
       };
     });
 
+    // La hoja enlazada: de dónde salen los destinatarios cuando no hay listas.
+    const sheetSource = parseSheetSource(campaign.sheetSource);
+    const sheetList = sheetSource
+      ? await prisma.contactList.findUnique({ where: { sheetCampaignId: id }, select: { id: true } })
+      : null;
+    const sheetSendable = sheetList
+      ? await prisma.listMembership.count({
+          where: {
+            listId: sheetList.id,
+            contact: { status: CONTACT_STATUS.SUBSCRIBED, verification: { not: VERIFICATION.INVALID }, ...CONSENT_FILTER },
+          },
+        })
+      : 0;
+
     const customFieldKeys = [
-      ...new Set(sampleContacts.flatMap((contact) => Object.keys(parseCustomFields(contact.customFields)))),
-    ].slice(0, 12);
+      ...new Set([
+        ...(sheetSource ? sheetFieldKeys(sheetSource.mapping) : []),
+        ...sampleContacts.flatMap((contact) => Object.keys(parseCustomFields(contact.customFields))),
+      ]),
+    ].slice(0, 24);
 
     return (
       <>
@@ -176,7 +196,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             sendRatePerHour: campaign.sendRatePerHour,
             status: campaign.status,
             scheduledAt: campaign.scheduledAt?.toISOString() ?? null,
-            listIds: campaign.lists.map((entry) => entry.listId),
+            listIds: campaign.lists.map((entry) => entry.listId).filter((listId) => listId !== sheetList?.id),
             viewIds: campaign.views.map((entry) => entry.viewId),
             senderIds: campaign.senders.map((entry) => entry.senderId),
             totalRecipients: campaign.totalRecipients,
@@ -200,6 +220,19 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             isActive: step.isActive,
           }))}
           customFieldKeys={customFieldKeys}
+          sheet={
+            sheetSource
+              ? {
+                  url: sheetSource.url,
+                  title: sheetSource.title,
+                  tab: sheetSource.tab,
+                  people: sheetSource.people,
+                  invalid: sheetSource.invalid,
+                  sendable: sheetSendable,
+                  syncedAt: sheetSource.syncedAt,
+                }
+              : null
+          }
           senderEmail={campaign.sender.fromEmail}
         />
       </>

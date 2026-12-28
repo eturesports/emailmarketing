@@ -1,6 +1,7 @@
 import type { Campaign, Prisma, SendBatch } from "@prisma/client";
 import { prisma } from "./db";
 import { CONTACT_STATUS, EVENT_TYPE, RECIPIENT_STATUS } from "./constants";
+import { sheetDataFor } from "./sheet-source";
 import {
   allowanceForThisPass,
   finalizeIfComplete,
@@ -206,6 +207,8 @@ export async function processResendCampaign(
     }
     const blockedIds = new Set(blocked.map((entry) => entry.id));
 
+    const sheetData = await sheetDataFor(campaignId, pending.map((message) => message.contact.email));
+
     let cursor = 0;
     const items: BatchItem[] = [];
     for (const message of pending) {
@@ -224,7 +227,7 @@ export async function processResendCampaign(
         message.trackingId,
         fromName,
         message.step,
-        { trackingBase, identity, threaded: false },
+        { trackingBase, identity, threaded: false, sheetData: sheetData.get(message.contact.email) },
       );
 
       items.push({

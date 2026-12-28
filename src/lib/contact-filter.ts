@@ -10,6 +10,9 @@ export function contactWhere({ q, status, listId, verification, consent, company
   const contains = { contains: query, mode: "insensitive" as const };
 
   return {
+    // Quien sólo existe por estar en una hoja enlazada a una campaña no es de la
+    // agenda: no sale en la tabla, ni en las vistas, ni en la exportación.
+    source: { not: "sheet" },
     ...(query
       ? { OR: [{ email: contains }, { firstName: contains }, { lastName: contains }, { company: contains }] }
       : {}),

@@ -13,6 +13,7 @@ import { AutopilotEditor, autopilotProblem } from "./autopilot-editor";
 import { Modal, Switch } from "./modal";
 import { RichEditor } from "./rich-editor";
 import { RecipientsDialog } from "./recipients-dialog";
+import type { SheetInfo } from "./sheet-recipients";
 
 export type EditableCampaign = {
   id: string;
@@ -76,6 +77,7 @@ export function CampaignEditor({
   senders,
   steps,
   customFieldKeys,
+  sheet,
   senderEmail,
   statusLabel,
   description,
@@ -87,6 +89,8 @@ export function CampaignEditor({
   senders: SenderOption[];
   steps: SequenceStepView[];
   customFieldKeys: string[];
+  /** Hoja de Google enlazada: sus personas son destinatarios sin pasar por Contactos. */
+  sheet: SheetInfo | null;
   senderEmail: string;
   statusLabel: string;
   description: string;
@@ -126,8 +130,9 @@ export function CampaignEditor({
   const reach = useMemo(
     () =>
       lists.filter((list) => campaign.listIds.includes(list.id)).reduce((total, list) => total + list.contactCount, 0) +
-      views.filter((view) => campaign.viewIds.includes(view.id)).reduce((total, view) => total + view.contactCount, 0),
-    [lists, views, campaign.listIds, campaign.viewIds],
+      views.filter((view) => campaign.viewIds.includes(view.id)).reduce((total, view) => total + view.contactCount, 0) +
+      (sheet?.sendable ?? 0),
+    [lists, views, campaign.listIds, campaign.viewIds, sheet],
   );
 
   // Si no se elige ninguna cuenta, envía sólo quien creó la campaña. El techo
@@ -290,7 +295,7 @@ export function CampaignEditor({
     else setMessage({ tone: "danger", text: "No se ha podido borrar la campaña." });
   }
 
-  const canSend = campaign.subject.trim() && campaign.html.trim() && campaign.listIds.length + campaign.viewIds.length > 0;
+  const canSend = campaign.subject.trim() && campaign.html.trim() && campaign.listIds.length + campaign.viewIds.length + (sheet?.syncedAt ? 1 : 0) > 0;
   const isScheduled = initial.status === "SCHEDULED";
 
   const tracking = campaign.trackOpens || campaign.trackClicks;
@@ -446,6 +451,17 @@ export function CampaignEditor({
                       </button>
                     </span>
                   ))}
+                  {sheet ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowRecipients(true)}
+                      title={`Hoja de Google: ${sheet.title}`}
+                      className="tap inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-sm hover:border-brand-soft"
+                    >
+                      <span className="truncate">Hoja: {sheet.tab}</span>
+                      <span className="text-xs tabular-nums text-ink-faint">{sheet.syncedAt ? formatNumber(sheet.sendable) : "sin leer"}</span>
+                    </button>
+                  ) : null}
                   {chosenViews.map((view) => (
                     <span key={view.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-surface-2 py-1 pl-2.5 pr-1 text-sm">
                       <span className="truncate">{view.name}</span>
@@ -460,7 +476,7 @@ export function CampaignEditor({
                     onClick={() => setShowRecipients(true)}
                     className="tap inline-flex items-center rounded-lg border border-brand-soft bg-brand-tint px-2.5 py-1 text-sm font-medium text-brand hover:border-brand"
                   >
-                    {chosenLists.length + chosenViews.length > 0 ? "Cambiar" : "Elegir destinatarios"}
+                    {chosenLists.length + chosenViews.length + (sheet ? 1 : 0) > 0 ? "Cambiar" : "Elegir destinatarios"}
                   </button>
                 </div>
               </div>
@@ -691,7 +707,7 @@ export function CampaignEditor({
                 No caben todos hoy: saldrán {formatNumber(poolRemaining)} ahora y el resto según se libere cuota, sin que tengas que hacer nada.
               </Alert>
             ) : null}
-            {!canSend ? <Alert tone="info">Para enviar hacen falta un asunto, un contenido y al menos una lista de destinatarios.</Alert> : null}
+            {!canSend ? <Alert tone="info">Para enviar hacen falta un asunto, un contenido y destinatarios: una lista o una hoja de Google.</Alert> : null}
           </section>
 
           <section className="space-y-2">
@@ -714,6 +730,8 @@ export function CampaignEditor({
 
       {showRecipients ? (
         <RecipientsDialog
+          campaignId={campaign.id}
+          sheet={sheet}
           lists={lists}
           views={views}
           listIds={campaign.listIds}
@@ -721,8 +739,8 @@ export function CampaignEditor({
           reach={reach}
           onToggleList={toggleList}
           onToggleView={toggleView}
-          onAddList={(id, newFields = []) => {
-            setExtraFields((current) => [...new Set([...current, ...newFields])]);
+          onSheetFields={(newFields) => setExtraFields((current) => [...new Set([...current, ...newFields])])}
+          onAddList={(id) => {
             setCampaign((current) => (current.listIds.includes(id) ? current : { ...current, listIds: [...current.listIds, id] }));
             setDirty(true);
           }}

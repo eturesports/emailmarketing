@@ -113,9 +113,15 @@ export function renderForContact(
   trackingId: string,
   senderName: string,
   step: Pick<SequenceStep, "subject" | "html"> | null,
-  options: { trackingBase: string; identity: MailIdentity; threaded: boolean },
+  options: {
+    trackingBase: string;
+    identity: MailIdentity;
+    threaded: boolean;
+    /** Datos de su fila en la hoja enlazada: mandan sobre los de la ficha. */
+    sheetData?: Record<string, string>;
+  },
 ): RenderedEmail {
-  const context = buildMergeContext(contact);
+  const context = buildMergeContext(contact, options.sheetData);
 
   const rawSubject = step
     ? step.subject.trim() || (options.threaded ? `Re: ${campaign.subject}` : campaign.subject)

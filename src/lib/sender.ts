@@ -1,4 +1,5 @@
 import type { Campaign, Contact, Prisma, Sender, SequenceStep, User } from "@prisma/client";
+import { sheetDataFor } from "./sheet-source";
 import { viewWhere } from "./contact-filter";
 import { prisma } from "./db";
 import {
@@ -444,6 +445,7 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
   // La base de los enlaces se resuelve una vez por lote, no por correo: es una
   // consulta a los ajustes y no cambia a mitad de pasada.
   const trackingBase = await getTrackingBaseUrl();
+  const sheetData = await sheetDataFor(campaignId, pending.map((message) => message.contact.email));
 
   let sent = 0;
   let failed = 0;
@@ -491,6 +493,7 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
         trackingBase,
         identity,
         threaded: true,
+        sheetData: sheetData.get(contact.email),
       });
 
       try {
@@ -700,6 +703,8 @@ export async function sendTestEmail(
   toEmail: string,
   sampleContact: Contact | null,
   step?: SequenceStep | null,
+  /** Datos de la hoja enlazada para esa persona de muestra. */
+  sheetData?: Record<string, string>,
 ): Promise<void> {
   const sender = campaign.sender;
   const context = await openTransport(sender);
@@ -731,7 +736,7 @@ export async function sendTestEmail(
       updatedAt: new Date(),
     } as Contact);
 
-  const mergeContext = buildMergeContext(contact);
+  const mergeContext = buildMergeContext(contact, sheetData);
   const rawSubject = step ? step.subject.trim() || campaign.subject : campaign.subject;
   const subject = `[PRUEBA] ${renderTemplate(rawSubject, mergeContext)}`;
   // Ni píxel ni enlaces reescritos: una prueba no debe contaminar las
