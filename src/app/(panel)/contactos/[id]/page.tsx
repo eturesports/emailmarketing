@@ -75,6 +75,7 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
           email: contact.email,
           firstName: contact.firstName,
           lastName: contact.lastName,
+          kind: contact.kind,
           company: contact.company,
           jobTitle: contact.jobTitle,
           phone: contact.phone,

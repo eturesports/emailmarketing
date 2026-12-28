@@ -127,6 +127,10 @@ model Contact {
   // serializado: { "equipo": "Valorant", "tier": "Gold" }
   customFields String @default("{}")
 
+  /// Qué es para Eture: COACH | PLAYER | PARENT (ver lib/contact-kind.ts). De un
+  /// coach, `company` es su universidad y `jobTitle` su rol.
+  kind String?
+
   // SUBSCRIBED | UNSUBSCRIBED | BOUNCED | COMPLAINED (ver lib/constants.ts)
   status String @default("SUBSCRIBED")
   source String @default("manual") // manual | import | api
@@ -168,6 +172,7 @@ model Contact {
   @@index([status])
   @@index([verification])
   @@index([createdAt])
+  @@index([kind])
 }
 
 /// Una empresa, universidad o club: agrupa a sus contactos.

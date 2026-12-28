@@ -116,7 +116,7 @@ export default async function ListDetailPage({
               <thead>
                 <tr>
                   <Th>Contacto</Th>
-                  <Th>Empresa</Th>
+                  <Th>Universidad</Th>
                   <Th>Estado</Th>
                   <Th>En la lista desde</Th>
                 </tr>

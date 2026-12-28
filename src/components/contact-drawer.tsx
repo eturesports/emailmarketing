@@ -1,5 +1,6 @@
 "use client";
 
+import { CONTACT_KINDS } from "@/lib/contact-kind";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +15,7 @@ type PanelData = {
     email: string;
     firstName: string | null;
     lastName: string | null;
+    kind: string | null;
     company: string | null;
     companyId: string | null;
     jobTitle: string | null;
@@ -35,8 +37,8 @@ type PanelData = {
 const EDITABLE = [
   { key: "firstName", label: "Nombre" },
   { key: "lastName", label: "Apellidos" },
-  { key: "company", label: "Empresa" },
-  { key: "jobTitle", label: "Cargo" },
+  { key: "company", label: "Universidad" },
+  { key: "jobTitle", label: "Rol" },
   { key: "phone", label: "Teléfono" },
   { key: "country", label: "País" },
 ] as const;
@@ -100,6 +102,20 @@ export function ContactDrawer({ id, onClose }: { id: string; onClose: () => void
     }
     setSaved(key);
     setTimeout(() => setSaved((current) => (current === key ? null : current)), 1500);
+    await load();
+    router.refresh();
+  }
+
+  async function saveKind(kind: string) {
+    const response = await fetch(`/api/contacts/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: kind || null }),
+    });
+    if (!response.ok) {
+      setError("No se ha podido guardar el tipo.");
+      return;
+    }
     await load();
     router.refresh();
   }
@@ -172,6 +188,24 @@ export function ContactDrawer({ id, onClose }: { id: string; onClose: () => void
               </div>
 
               <dl className="space-y-0.5">
+                <div className="grid grid-cols-[110px_1fr] items-center gap-2">
+                  <dt className="text-xs text-ink-muted">Tipo</dt>
+                  <dd>
+                    <select
+                      aria-label="Tipo de contacto"
+                      value={contact.kind ?? ""}
+                      onChange={(event) => saveKind(event.target.value)}
+                      className="h-8 w-full rounded-lg border border-transparent bg-transparent px-1 text-sm text-ink hover:bg-surface-2 focus:border-brand focus:outline-none"
+                    >
+                      <option value="">Sin tipo</option>
+                      {CONTACT_KINDS.map((kind) => (
+                        <option key={kind.key} value={kind.key}>
+                          {kind.label}
+                        </option>
+                      ))}
+                    </select>
+                  </dd>
+                </div>
                 {EDITABLE.map((field) => (
                   <div key={`${id}-${field.key}`} className="grid grid-cols-[110px_1fr] items-center gap-2">
                     <dt className="text-xs text-ink-muted">{field.label}</dt>

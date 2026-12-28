@@ -16,6 +16,7 @@ const createSchema = z.object({
   email: z.string().min(3),
   firstName: z.string().max(120).optional(),
   lastName: z.string().max(120).optional(),
+  kind: z.enum(["COACH", "PLAYER", "PARENT"]).optional(),
   company: z.string().max(160).optional(),
   jobTitle: z.string().max(160).optional(),
   phone: z.string().max(60).optional(),

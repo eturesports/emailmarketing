@@ -1,5 +1,6 @@
 "use client";
 
+import { CONTACT_KINDS } from "@/lib/contact-kind";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, Button, Card, CardHeader, Checkbox, Input, Select } from "./ui";
@@ -11,6 +12,7 @@ export type ContactDetail = {
   email: string;
   firstName: string | null;
   lastName: string | null;
+  kind: string | null;
   company: string | null;
   jobTitle: string | null;
   phone: string | null;
@@ -61,6 +63,7 @@ export function ContactEditor({
       email: form.email,
       firstName: form.firstName || null,
       lastName: form.lastName || null,
+      kind: form.kind || null,
       company: form.company || null,
       jobTitle: form.jobTitle || null,
       phone: form.phone || null,
@@ -140,9 +143,22 @@ export function ContactEditor({
                 onChange={(event) => update("lastName", event.target.value)}
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="kind">
+                Tipo de contacto
+              </label>
+              <Select id="kind" value={form.kind ?? ""} onChange={(event) => update("kind", event.target.value)}>
+                <option value="">Sin tipo</option>
+                {CONTACT_KINDS.map((kind) => (
+                  <option key={kind.key} value={kind.key}>
+                    {kind.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
             <div>
               <label className="label" htmlFor="company">
-                Empresa
+                Universidad
               </label>
               <Input
                 id="company"
@@ -152,7 +168,7 @@ export function ContactEditor({
             </div>
             <div>
               <label className="label" htmlFor="jobTitle">
-                Cargo
+                Rol
               </label>
               <Input
                 id="jobTitle"

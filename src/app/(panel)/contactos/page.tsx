@@ -18,7 +18,7 @@ const PAGE_SIZE = 50;
 export default async function ContactsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; cols?: string; sort?: string; dir?: string; f?: string | string[]; page?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; kind?: string; cols?: string; sort?: string; dir?: string; f?: string | string[]; page?: string }>;
 }) {
   const user = await requireUser();
 
@@ -29,12 +29,13 @@ export default async function ContactsPage({
   const verification = params.verification ?? "";
   const consent = params.consent ?? "";
   const companyId = params.companyId ?? "";
+  const kind = params.kind ?? "";
   const columns = parseColumns(params.cols);
   const sort = parseSort(params.sort, params.dir);
   const conditions = parseConditions(params.f);
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
-  const where = contactWhere({ q, status, listId, verification, consent, companyId, f: params.f });
+  const where = contactWhere({ q, status, listId, verification, consent, companyId, kind, f: params.f });
 
   const [contacts, total, lists, views, company] = await Promise.all([
     prisma.contact.findMany({
@@ -54,7 +55,7 @@ export default async function ContactsPage({
     <>
       <PageHeader
         title="Contactos"
-        description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification || consent || companyId || conditions.length ? "que coinciden con el filtro" : "en la base de datos"}.`}
+        description={`${formatNumber(total)} contacto(s) ${q || status || listId || verification || consent || companyId || kind || conditions.length ? "que coinciden con el filtro" : "en la base de datos"}.`}
         action={
           <div className="flex flex-wrap items-start gap-2">
             <NewContactForm lists={lists} />
@@ -70,6 +71,7 @@ export default async function ContactsPage({
           email: contact.email,
           firstName: contact.firstName,
           lastName: contact.lastName,
+          kind: contact.kind,
           company: contact.company,
           companyId: contact.companyId,
           jobTitle: contact.jobTitle,
@@ -85,7 +87,7 @@ export default async function ContactsPage({
           lists: contact.memberships.map((membership) => membership.list),
         }))}
         lists={lists}
-        filters={{ q, status, listId, verification, consent, companyId }}
+        filters={{ q, status, listId, verification, consent, companyId, kind }}
         columns={columns}
         sort={sort}
         conditions={conditions}

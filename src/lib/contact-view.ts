@@ -5,8 +5,9 @@
  */
 
 export const CONTACT_COLUMNS = [
-  { key: "empresa", label: "Empresa" },
-  { key: "cargo", label: "Cargo" },
+  { key: "tipo", label: "Tipo" },
+  { key: "empresa", label: "Universidad" },
+  { key: "cargo", label: "Rol" },
   { key: "telefono", label: "Teléfono" },
   { key: "pais", label: "País" },
   { key: "listas", label: "Listas" },
@@ -19,7 +20,7 @@ export const CONTACT_COLUMNS = [
 
 export type ContactColumn = (typeof CONTACT_COLUMNS)[number]["key"];
 
-export const DEFAULT_COLUMNS: ContactColumn[] = ["empresa", "listas", "estado", "direccion", "alta"];
+export const DEFAULT_COLUMNS: ContactColumn[] = ["tipo", "empresa", "cargo", "listas", "estado", "alta"];
 
 const KEYS = new Set<string>(CONTACT_COLUMNS.map((column) => column.key));
 
@@ -30,13 +31,14 @@ export function parseColumns(value: string | undefined | null): ContactColumn[] 
   return CONTACT_COLUMNS.map((column) => column.key).filter((key) => asked.has(key));
 }
 
-const VIEW_PARAMS = ["q", "status", "listId", "verification", "consent", "companyId", "cols", "sort", "dir"];
+const VIEW_PARAMS = ["q", "status", "listId", "verification", "consent", "companyId", "kind", "cols", "sort", "dir"];
 
 // --- Orden --------------------------------------------------------------------
 
 /** Por qué columnas se puede ordenar, y qué dato de la base ordena cada una. */
 export const CONTACT_SORTS = {
   contacto: "email",
+  tipo: "kind",
   empresa: "company",
   cargo: "jobTitle",
   pais: "country",
@@ -60,8 +62,8 @@ export const FILTER_FIELDS = [
   { key: "nombre", label: "Nombre", column: "firstName", kind: "text" },
   { key: "apellidos", label: "Apellidos", column: "lastName", kind: "text" },
   { key: "email", label: "Email", column: "email", kind: "text" },
-  { key: "empresa", label: "Empresa", column: "company", kind: "text" },
-  { key: "cargo", label: "Cargo", column: "jobTitle", kind: "text" },
+  { key: "empresa", label: "Universidad", column: "company", kind: "text" },
+  { key: "cargo", label: "Rol", column: "jobTitle", kind: "text" },
   { key: "telefono", label: "Teléfono", column: "phone", kind: "text" },
   { key: "pais", label: "País", column: "country", kind: "text" },
   { key: "permiso", label: "Origen del permiso", column: "consentSource", kind: "text" },

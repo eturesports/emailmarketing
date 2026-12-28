@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Alert, Button, Card, Input, Textarea } from "./ui";
+import { Alert, Button, Card, Checkbox, Input, Textarea } from "./ui";
+import { Modal } from "./modal";
 import { IconList, IconPlus, IconTrash } from "./icons";
 import { formatNumber } from "@/lib/utils";
 
@@ -18,12 +19,16 @@ export type ListSummary = {
   campaignCount: number;
 };
 
-export function ListsManager({ lists }: { lists: ListSummary[] }) {
+export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[]; canDeleteContacts: boolean }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [color, setColor] = useState(PRESET_COLORS[0]);
+  const [removing, setRemoving] = useState<ListSummary | null>(null);
+  const [withContacts, setWithContacts] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,17 +58,24 @@ export function ListsManager({ lists }: { lists: ListSummary[] }) {
     router.refresh();
   }
 
-  async function remove(list: ListSummary) {
-    if (!confirm(`¿Borrar la lista "${list.name}"? Los contactos no se borran, sólo dejan de pertenecer a ella.`)) {
-      return;
-    }
-
-    const response = await fetch(`/api/lists/${list.id}`, { method: "DELETE" });
+  async function remove() {
+    if (!removing) return;
+    setDeleting(true);
+    setError(null);
+    const response = await fetch(`/api/lists/${removing.id}${withContacts ? "?contacts=1" : ""}`, { method: "DELETE" });
+    const data = await response.json().catch(() => ({}));
+    setDeleting(false);
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      setError(data.error ?? "No se ha podido borrar la lista.");
+      setError(data.error ?? "No se ha podido eliminar la lista.");
+      setRemoving(null);
       return;
     }
+    setNotice(
+      withContacts
+        ? `Lista «${removing.name}» eliminada, con ${formatNumber(data.deletedContacts ?? 0)} contacto(s) que solo estaban en ella.`
+        : `Lista «${removing.name}» eliminada. Sus contactos siguen en Contactos.`,
+    );
+    setRemoving(null);
     router.refresh();
   }
 
@@ -129,6 +141,41 @@ export function ListsManager({ lists }: { lists: ListSummary[] }) {
       ) : error ? (
         <Alert tone="danger">{error}</Alert>
       ) : null}
+      {notice ? <Alert tone="success">{notice}</Alert> : null}
+
+      {removing ? (
+        <Modal
+          title={`Eliminar la lista «${removing.name}»`}
+          onClose={() => setRemoving(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setRemoving(null)}>
+                Cancelar
+              </Button>
+              <Button variant="danger" disabled={deleting} onClick={remove}>
+                {deleting ? "Eliminando…" : withContacts ? "Eliminar lista y contactos" : "Eliminar lista"}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-sm">
+            <p>
+              La lista desaparece por completo{removing.campaignCount > 0 ? `, también de las campañas que la usan (${removing.campaignCount})` : ""}. No se puede
+              deshacer.
+            </p>
+            {canDeleteContacts ? (
+              <Checkbox
+                checked={withContacts}
+                onChange={(event) => setWithContacts(event.target.checked)}
+                label="Borrar también sus contactos de la agenda"
+                description={`Tiene ${formatNumber(removing.contactCount)}. Solo se borran los que no están en ninguna otra lista, y se pierde su historial de envíos. Las bajas y los rebotes se siguen recordando.`}
+              />
+            ) : (
+              <p className="text-ink-muted">Sus contactos siguen en Contactos.</p>
+            )}
+          </div>
+        </Modal>
+      ) : null}
 
       {lists.length === 0 ? (
         <Card>
@@ -155,9 +202,13 @@ export function ListsManager({ lists }: { lists: ListSummary[] }) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => remove(list)}
-                  aria-label={`Borrar ${list.name}`}
-                  className="shrink-0 rounded p-1 text-ink-faint opacity-0 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                  onClick={() => {
+                    setWithContacts(false);
+                    setNotice(null);
+                    setRemoving(list);
+                  }}
+                  aria-label={`Eliminar ${list.name}`}
+                  className="tap shrink-0 rounded p-1 text-ink-faint hover:text-danger"
                 >
                   <IconTrash size={15} />
                 </button>

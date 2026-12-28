@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 import { ContactTabs } from "@/components/contact-tabs";
 import { ListsManager } from "@/components/lists-manager";
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Listas" };
 export const dynamic = "force-dynamic";
 
 export default async function ListsPage() {
-  await requireUser();
+  const user = await requireUser();
 
   const lists = await prisma.contactList.findMany({
     where: { sheetCampaignId: null },
@@ -26,6 +26,7 @@ export default async function ListsPage() {
       <ContactTabs current="listas" />
 
       <ListsManager
+        canDeleteContacts={isAdmin(user)}
         lists={lists.map((list) => ({
           id: list.id,
           name: list.name,

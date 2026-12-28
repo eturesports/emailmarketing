@@ -25,12 +25,14 @@ import {
 } from "@/lib/contact-view";
 import { ColumnPicker, ContactViews, FilterBuilder, type SavedViewOption } from "./contact-views";
 import { ContactDrawer } from "./contact-drawer";
+import { CONTACT_KINDS, isContactKind } from "@/lib/contact-kind";
 
 export type ContactRow = {
   id: string;
   email: string;
   firstName: string | null;
   lastName: string | null;
+  kind: string | null;
   company: string | null;
   companyId: string | null;
   jobTitle: string | null;
@@ -63,7 +65,7 @@ export function ContactsTable({
 }: {
   contacts: ContactRow[];
   lists: ListOption[];
-  filters: { q: string; status: string; listId: string; verification: string; consent: string; companyId: string };
+  filters: { q: string; status: string; listId: string; verification: string; consent: string; companyId: string; kind: string };
   /** Las columnas que se enseñan, además del contacto. */
   columns: ContactColumn[];
   sort: ContactSort | null;
@@ -82,6 +84,7 @@ export function ContactsTable({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState(filters.q);
   const [bulkList, setBulkList] = useState("");
+  const [bulkKind, setBulkKind] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -109,6 +112,7 @@ export function ContactsTable({
     if (merged.verification) params.set("verification", merged.verification);
     if (merged.consent) params.set("consent", merged.consent);
     if (merged.companyId) params.set("companyId", merged.companyId);
+    if (merged.kind) params.set("kind", merged.kind);
     if (cols.join() !== DEFAULT_COLUMNS.join()) params.set("cols", parseColumns(cols.join()).join(","));
     if (order) {
       params.set("sort", order.key);
@@ -200,7 +204,7 @@ export function ContactsTable({
     startTransition(() => router.refresh());
   }
 
-  async function runBulk(action: string, listId?: string) {
+  async function runBulk(action: string, listId?: string, kind?: string | null) {
     if (selected.size === 0) return;
 
     if (action === "delete" && !confirm(`¿Borrar ${selected.size} contacto(s)? Esta acción no se puede deshacer.`)) {
@@ -211,7 +215,7 @@ export function ContactsTable({
     const response = await fetch("/api/contacts/bulk", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: [...selected], action, listId }),
+      body: JSON.stringify({ ids: [...selected], action, listId, kind }),
     });
 
     if (!response.ok) {
@@ -251,6 +255,21 @@ export function ContactsTable({
               aria-label="Buscar contactos"
             />
           </form>
+
+          <Select
+            value={filters.kind}
+            onChange={(event) => applyFilters({ kind: event.target.value, page: 1 })}
+            aria-label="Filtrar por tipo"
+            className="w-auto min-w-[130px]"
+          >
+            <option value="">Todos los tipos</option>
+            {CONTACT_KINDS.map((kind) => (
+              <option key={kind.key} value={kind.key}>
+                {kind.label}
+              </option>
+            ))}
+            <option value="NONE">Sin tipo</option>
+          </Select>
 
           <Select
             value={filters.status}
@@ -359,6 +378,18 @@ export function ContactsTable({
           <Button size="sm" variant="ghost" disabled={!bulkList} onClick={() => runBulk("removeFromList", bulkList)}>
             Quitar de la lista
           </Button>
+          <Select value={bulkKind} onChange={(event) => setBulkKind(event.target.value)} aria-label="Tipo de contacto" className="w-auto min-w-[120px]">
+            <option value="">Elegir tipo…</option>
+            {CONTACT_KINDS.map((kind) => (
+              <option key={kind.key} value={kind.key}>
+                {kind.label}
+              </option>
+            ))}
+            <option value="NONE">Sin tipo</option>
+          </Select>
+          <Button size="sm" variant="secondary" disabled={!bulkKind} onClick={() => runBulk("setKind", undefined, bulkKind === "NONE" ? null : bulkKind)}>
+            Marcar tipo
+          </Button>
           <Button size="sm" variant="secondary" disabled={verifying} onClick={verifySelected}>
             {verifying ? "Comprobando…" : "Comprobar direcciones"}
           </Button>
@@ -420,8 +451,9 @@ export function ContactsTable({
                     />
                   </Th>
                   {SortTh({ column: "contacto", children: "Contacto" })}
-                  {show("empresa") ? SortTh({ column: "empresa", children: "Empresa" }) : null}
-                  {show("cargo") ? SortTh({ column: "cargo", children: "Cargo" }) : null}
+                  {show("tipo") ? SortTh({ column: "tipo", children: "Tipo" }) : null}
+                  {show("empresa") ? SortTh({ column: "empresa", children: "Universidad" }) : null}
+                  {show("cargo") ? SortTh({ column: "cargo", children: "Rol" }) : null}
                   {show("telefono") ? <Th>Teléfono</Th> : null}
                   {show("pais") ? SortTh({ column: "pais", children: "País" }) : null}
                   {show("listas") ? <Th>Listas</Th> : null}
@@ -465,6 +497,16 @@ export function ContactsTable({
                           ) : null}
                         </Link>
                       </Td>
+                      {show("tipo") ? (
+                        <Td>
+                          {CONTACT_KINDS.filter((kind) => kind.key === contact.kind).map((kind) => (
+                            <Badge key={kind.key} tone={kind.tone}>
+                              {kind.label}
+                            </Badge>
+                          ))}
+                          {isContactKind(contact.kind) ? null : <span className="text-sm text-ink-faint">—</span>}
+                        </Td>
+                      ) : null}
                       {show("empresa") ? (
                         <Td className="text-sm text-ink-muted">
                           {contact.companyId ? (
@@ -613,7 +655,9 @@ export function NewContactForm({ lists }: { lists: ListOption[] }) {
         email: String(form.get("email") ?? ""),
         firstName: String(form.get("firstName") ?? "") || undefined,
         lastName: String(form.get("lastName") ?? "") || undefined,
+        kind: String(form.get("kind") ?? "") || undefined,
         company: String(form.get("company") ?? "") || undefined,
+        jobTitle: String(form.get("jobTitle") ?? "") || undefined,
         consentSource: String(form.get("consentSource") ?? "") || undefined,
         consentAt: String(form.get("consentAt") ?? "") || undefined,
         listIds,
@@ -671,10 +715,31 @@ export function NewContactForm({ lists }: { lists: ListOption[] }) {
           </div>
 
           <div>
-            <label className="label" htmlFor="new-company">
-              Empresa
+            <label className="label" htmlFor="new-kind">
+              Tipo
             </label>
-            <Input id="new-company" name="company" />
+            <Select id="new-kind" name="kind" defaultValue="">
+              <option value="">Sin tipo</option>
+              {CONTACT_KINDS.map((kind) => (
+              <option key={kind.key} value={kind.key}>
+                {kind.label}
+              </option>
+            ))}
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label" htmlFor="new-company">
+                Universidad
+              </label>
+              <Input id="new-company" name="company" />
+            </div>
+            <div>
+              <label className="label" htmlFor="new-role">
+                Rol
+              </label>
+              <Input id="new-role" name="jobTitle" placeholder="Head coach, assistant coach…" />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

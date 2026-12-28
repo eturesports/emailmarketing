@@ -1,5 +1,6 @@
 "use client";
 
+import { CONTACT_KINDS } from "@/lib/contact-kind";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GOOGLE_SHEET_CHUNK_ROWS, IMPORT_CHUNK_ROWS, type ColumnMapping, sheetFromMatrix } from "@/lib/spreadsheet";
@@ -75,6 +76,7 @@ export function SheetRecipients({
   const [mode, setMode] = useState<"directo" | "importar">("directo");
   const [listName, setListName] = useState("");
   const [updateExisting, setUpdateExisting] = useState(true);
+  const [kind, setKind] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +200,7 @@ export function SheetRecipients({
             mapping: payload.mapping,
             listIds: [listId],
             updateExisting,
+            kind: kind || undefined,
             consentSource: origin.trim(),
             dateOrder: dateColumn && dateOrder ? dateOrder : "DMY",
             jobId,
@@ -405,6 +408,19 @@ export function SheetRecipients({
                   Nombre de la lista
                 </label>
                 <Input id="sheet-list" value={listName} maxLength={80} onChange={(event) => setListName(event.target.value)} />
+              </div>
+              <div>
+                <label className="label" htmlFor="sheet-kind">
+                  Tipo de contacto
+                </label>
+                <Select id="sheet-kind" value={kind} onChange={(event) => setKind(event.target.value)}>
+                  <option value="">Sin tipo</option>
+                  {CONTACT_KINDS.map((entry) => (
+                    <option key={entry.key} value={entry.key}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </Select>
               </div>
               <Checkbox
                 checked={updateExisting}

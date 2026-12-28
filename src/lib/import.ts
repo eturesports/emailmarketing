@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { syncCompanies } from "./company";
+import { contactKindLabel, isContactKind, parseContactKind } from "./contact-kind";
 import { CONTACT_STATUS } from "./constants";
 import { hasConsent, parseConsentDate, type DateOrder } from "./consent";
 import { isRetired, retiredFields, suppressionFor } from "./suppression";
@@ -13,6 +14,8 @@ export type ImportOptions = {
   listIds: string[];
   /** Si es true, los contactos existentes se actualizan con los datos nuevos. */
   updateExisting: boolean;
+  /** Tipo (COACH, PLAYER, PARENT) para las filas que no traen el suyo. */
+  kind?: string | null;
   /** Origen del permiso para las filas que no traen el suyo. */
   consentSource?: string;
   /** Cómo leer las fechas tipo 03/04/2026. */
@@ -104,7 +107,10 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
     seen.add(email);
 
     const { fields: mapped, customFields } = mapRow(row, mapping);
-    const { consentSource: rowSource, consentAt: rowDate, ...fields } = mapped;
+    const { consentSource: rowSource, consentAt: rowDate, kind: rowKind, ...fields } = mapped;
+    // El tipo de la fila manda; si no lo dice, vale el elegido para todo el fichero.
+    const kindValue = parseContactKind(rowKind) ?? (isContactKind(options.kind) ? options.kind : null);
+    const kind = kindValue ? { kind: kindValue } : {};
     const consentSource = rowSource || options.consentSource?.trim() || null;
     const consentAt = rowDate ? parseConsentDate(rowDate, options.dateOrder) : null;
     // Sólo se guarda completo: medio permiso no es un permiso, y pisaría uno bueno.
@@ -136,6 +142,8 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
         }
 
         if (!updateExisting) {
+          // Sin tocar sus datos, quien no tenía tipo se queda con el de esta importación.
+          if (kindValue && !existing.kind) await prisma.contact.update({ where: { id: existing.id }, data: kind });
           skipped += 1;
           await linkToLists(existing.id, listIds);
           continue;
@@ -146,6 +154,7 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
           where: { id: existing.id },
           data: {
             ...stripEmpty(fields),
+            ...kind,
             ...verification,
             ...consent,
             // El estado no se toca: una importación nunca deshace una baja.
@@ -160,6 +169,7 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
           data: {
             email,
             ...stripEmpty(fields),
+            ...kind,
             ...verification,
             ...consent,
             customFields: JSON.stringify(customFields),
@@ -277,6 +287,7 @@ export function contactsToCsv(
     email: string;
     firstName: string | null;
     lastName: string | null;
+    kind?: string | null;
     company: string | null;
     jobTitle: string | null;
     phone: string | null;
@@ -293,7 +304,7 @@ export function contactsToCsv(
     for (const key of Object.keys(safeParse(contact.customFields))) customKeys.add(key);
   }
 
-  const baseHeaders = ["email", "nombre", "apellidos", "empresa", "cargo", "telefono", "pais", "estado", "origen del permiso", "fecha del permiso", "alta"];
+  const baseHeaders = ["email", "nombre", "apellidos", "tipo", "universidad", "rol", "telefono", "pais", "estado", "origen del permiso", "fecha del permiso", "alta"];
   const headers = [...baseHeaders, ...customKeys];
 
   const lines = [headers.map(csvCell).join(",")];
@@ -304,6 +315,7 @@ export function contactsToCsv(
       contact.email,
       contact.firstName ?? "",
       contact.lastName ?? "",
+      contactKindLabel(contact.kind) ?? "",
       contact.company ?? "",
       contact.jobTitle ?? "",
       contact.phone ?? "",

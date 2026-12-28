@@ -1,5 +1,6 @@
 "use client";
 
+import { CONTACT_KINDS } from "@/lib/contact-kind";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { Alert, Button, Card, CardHeader, Checkbox, Input, Select, Spinner, Table, Td, Th } from "./ui";
@@ -60,6 +61,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
   const [newListName, setNewListName] = useState("");
   const [updateExisting, setUpdateExisting] = useState(true);
   const [consentSource, setConsentSource] = useState("");
+  const [kind, setKind] = useState("");
   const [dateOrder, setDateOrder] = useState<DateOrder>("MDY");
   const [progress, setProgress] = useState(0);
   const [verify, setVerify] = useState(true);
@@ -237,6 +239,7 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
             updateExisting,
             verify,
             consentSource: consentSource.trim() || undefined,
+            kind: kind || undefined,
             dateOrder,
             jobId: total?.jobId,
             rowOffset: start,
@@ -643,6 +646,26 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
               ))}
             </tbody>
           </Table>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Quiénes son"
+          description="Marca qué son los contactos de este fichero. De un coach, su universidad y su rol salen de las columnas que asignes a «Universidad» y «Rol»."
+        />
+        <div className="p-5 sm:max-w-xs">
+          <label className="label" htmlFor="import-kind">
+            Tipo de contacto
+          </label>
+          <Select id="import-kind" value={kind} onChange={(event) => setKind(event.target.value)}>
+            <option value="">Sin tipo</option>
+            {CONTACT_KINDS.map((entry) => (
+              <option key={entry.key} value={entry.key}>
+                {entry.label}
+              </option>
+            ))}
+          </Select>
         </div>
       </Card>
 

@@ -1,7 +1,9 @@
 import { type NextRequest } from "next/server";
+import { CAMPAIGN_STATUS } from "@/lib/constants";
+import { deleteContacts } from "@/lib/suppression";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { ApiError, requireApiUser } from "@/lib/auth";
+import { ApiError, isAdmin, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -83,26 +85,47 @@ export async function POST(request: NextRequest, { params }: Params) {
   });
 }
 
-export async function DELETE(_request: NextRequest, { params }: Params) {
+/**
+ * Elimina una lista por completo. Sale también de las campañas que la usaban,
+ * salvo que alguna esté programada o enviándose. Con `?contacts=1` se borran
+ * además los contactos que sólo estaban en esta lista (quien está en otra se
+ * queda); las bajas y los rebotes se siguen recordando.
+ */
+export async function DELETE(request: NextRequest, { params }: Params) {
   return handleApi(async () => {
-    await requireApiUser();
+    const user = await requireApiUser();
     const { id } = await params;
+    const withContacts = request.nextUrl.searchParams.get("contacts") === "1";
 
     const list = await prisma.contactList.findUnique({
       where: { id },
-      include: { _count: { select: { campaignLists: true } } },
+      include: { campaignLists: { include: { campaign: { select: { name: true, status: true } } } } },
     });
-    if (!list) throw new ApiError(404, "La lista no existe.");
+    if (!list || list.sheetCampaignId) throw new ApiError(404, "La lista no existe.");
 
-    // Borrar la lista dejaría campañas sin destinatarios de forma silenciosa.
-    if (list._count.campaignLists > 0) {
+    const live = list.campaignLists.filter((entry) =>
+      [CAMPAIGN_STATUS.SENDING, CAMPAIGN_STATUS.SCHEDULED, CAMPAIGN_STATUS.PAUSED].includes(entry.campaign.status as never),
+    );
+    if (live.length > 0) {
       throw new ApiError(
         409,
-        `No se puede borrar: la lista se usa en ${list._count.campaignLists} campaña(s). Quítala de esas campañas primero.`,
+        `No se puede eliminar ahora: la usa una campaña programada o a medio enviar (${live.map((entry) => entry.campaign.name).join(", ")}). Espera a que termine o cancélala.`,
       );
+    }
+    if (withContacts && !isAdmin(user)) throw new ApiError(403, "Sólo un administrador puede borrar contactos.");
+
+    let deletedContacts = 0;
+    if (withContacts) {
+      const only = await prisma.contact.findMany({
+        where: { memberships: { some: { listId: id }, every: { listId: id } } },
+        select: { id: true },
+      });
+      for (let start = 0; start < only.length; start += 1000) {
+        deletedContacts += await deleteContacts(only.slice(start, start + 1000).map((contact) => contact.id));
+      }
     }
 
     await prisma.contactList.delete({ where: { id } });
-    return { ok: true };
+    return { ok: true, deletedContacts };
   });
 }

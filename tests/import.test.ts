@@ -8,6 +8,7 @@ import { guessMapping, parseSpreadsheet } from "../src/lib/spreadsheet";
 import { runImport, buildSampleCsv } from "../src/lib/import";
 import { clearSheetPeople, ensureSheetList, saveSheetPeople, sheetDataFor, sheetHeaders, sheetPeople } from "../src/lib/sheet-source";
 import { contactWhere } from "../src/lib/contact-filter";
+import { parseContactKind } from "../src/lib/contact-kind";
 import { buildQueue, processCampaign } from "../src/lib/sender";
 import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
@@ -375,4 +376,35 @@ test("hoja enlazada: se envía con los datos de la hoja sin tocar la agenda", as
     userId: null,
   } as never);
   assert.equal(await prisma.contact.count({ where: contactWhere({}) }), 2);
+});
+
+test("tipo de contacto: coach con su universidad y su rol, player y parent", async () => {
+  const { user } = await createCampaign(0);
+  const mapping = guessMapping(["Email", "University", "Role", "Tipo"]);
+  assert.deepEqual(mapping, { Email: "email", University: "company", Role: "jobTitle", Tipo: "kind" });
+  assert.equal(parseContactKind("Head Coach"), "COACH");
+  assert.equal(parseContactKind("Madre"), "PARENT");
+  assert.equal(parseContactKind("lo que sea"), null);
+
+  await prisma.contact.create({ data: { email: "ya@x.test", kind: "PLAYER" } });
+  const base = { mapping, listIds: [], consentSource: "Web", dateOrder: "DMY" as const, userId: user.id, filename: "a.csv", verify: false };
+  await runImport({
+    ...base,
+    kind: "COACH",
+    updateExisting: false,
+    rows: [
+      { Email: "c1@x.test", University: "Texas Tech", Role: "Assistant Coach", Tipo: "" },
+      { Email: "p1@x.test", University: "", Role: "", Tipo: "Parent" },
+      { Email: "ya@x.test", University: "", Role: "", Tipo: "" },
+    ],
+  });
+  const all = await prisma.contact.findMany({ orderBy: { email: "asc" }, select: { email: true, kind: true, company: true, jobTitle: true } });
+  assert.deepEqual(all, [
+    { email: "c1@x.test", kind: "COACH", company: "Texas Tech", jobTitle: "Assistant Coach" },
+    { email: "p1@x.test", kind: "PARENT", company: null, jobTitle: null },
+    // Sin actualizar a quien ya estaba, su tipo no se pisa.
+    { email: "ya@x.test", kind: "PLAYER", company: null, jobTitle: null },
+  ]);
+  assert.equal(await prisma.contact.count({ where: contactWhere({ kind: "COACH" }) }), 1);
+  assert.equal(await prisma.company.count({ where: { name: "Texas Tech" } }), 1);
 });

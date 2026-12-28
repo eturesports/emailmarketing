@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
 
 const schema = z.object({
   ids: z.array(z.string()).min(1, "Selecciona al menos un contacto."),
-  action: z.enum(["delete", "unsubscribe", "resubscribe", "addToList", "removeFromList"]),
+  action: z.enum(["delete", "unsubscribe", "resubscribe", "addToList", "removeFromList", "setKind"]),
   listId: z.string().optional(),
+  kind: z.enum(["COACH", "PLAYER", "PARENT"]).nullable().optional(),
 });
 
 /** Acciones en lote desde la tabla de contactos. */
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
       throw new ApiError(400, parsed.error.issues[0]?.message ?? "Petición no válida.");
     }
 
-    const { ids, action, listId } = parsed.data;
+    const { ids, action, listId, kind } = parsed.data;
 
     switch (action) {
       case "delete": {
@@ -45,6 +46,12 @@ export async function POST(request: NextRequest) {
           where: { id: { in: ids }, status: CONTACT_STATUS.UNSUBSCRIBED },
           data: { status: CONTACT_STATUS.SUBSCRIBED, unsubscribedAt: null },
         });
+        return { affected: count };
+      }
+
+      case "setKind": {
+        if (kind === undefined) throw new ApiError(400, "Indica el tipo de contacto.");
+        const { count } = await prisma.contact.updateMany({ where: { id: { in: ids } }, data: { kind } });
         return { affected: count };
       }
 

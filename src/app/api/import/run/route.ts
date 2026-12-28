@@ -15,6 +15,7 @@ const schema = z.object({
   listIds: z.array(z.string()).default([]),
   updateExisting: z.boolean().default(true),
   verify: z.boolean().default(true),
+  kind: z.enum(["COACH", "PLAYER", "PARENT"]).nullable().optional(),
   consentSource: z.string().max(200).optional(),
   dateOrder: z.enum(["DMY", "MDY"]),
   jobId: z.string().optional(),

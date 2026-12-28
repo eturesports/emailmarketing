@@ -2,10 +2,10 @@ import type { Prisma } from "@prisma/client";
 import { CONSENT_FILTER } from "./consent";
 import { CONTACT_SORTS, FILTER_FIELDS, parseConditions, type ContactSort } from "./contact-view";
 
-export type ContactFilters = { q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; f?: string | string[] | null };
+export type ContactFilters = { q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; kind?: string; f?: string | string[] | null };
 
 /** Filtro de la tabla de contactos, el buscador y la exportación. */
-export function contactWhere({ q, status, listId, verification, consent, companyId, f }: ContactFilters): Prisma.ContactWhereInput {
+export function contactWhere({ q, status, listId, verification, consent, companyId, kind, f }: ContactFilters): Prisma.ContactWhereInput {
   const query = q?.trim();
   const contains = { contains: query, mode: "insensitive" as const };
 
@@ -20,6 +20,7 @@ export function contactWhere({ q, status, listId, verification, consent, company
     ...(listId ? { memberships: { some: { listId } } } : {}),
     ...(verification ? { verification } : {}),
     ...(companyId ? { companyId } : {}),
+    ...(kind === "NONE" ? { kind: null } : kind ? { kind } : {}),
     ...(consent === "si" ? CONSENT_FILTER : {}),
     ...(consent === "no" ? { NOT: CONSENT_FILTER } : {}),
     AND: parseConditions(f).map(conditionWhere),
@@ -37,6 +38,7 @@ export function viewWhere(query: string): Prisma.ContactWhereInput {
     verification: get("verification"),
     consent: get("consent"),
     companyId: get("companyId"),
+    kind: get("kind"),
     f: params.getAll("f"),
   });
 }
