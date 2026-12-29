@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Alert, Button, Input } from "./ui";
 import { Modal } from "./modal";
 import { IconTrash } from "./icons";
+import { duplicateCampaigns } from "./campaign-bulk";
 
 /** Cambiar el nombre de una campaña y eliminarla, desde la lista o desde su informe. */
 export function CampaignActions({ id, name, afterDelete }: { id: string; name: string; afterDelete?: string }) {
@@ -40,6 +41,20 @@ export function CampaignActions({ id, name, afterDelete }: { id: string; name: s
       "No se ha podido cambiar el nombre.",
       () => router.refresh(),
     );
+  // La copia es un borrador: se abre para seguir trabajando en ella.
+  async function duplicate() {
+    setBusy(true);
+    const result = await duplicateCampaigns([id]);
+    setBusy(false);
+    const copy = result.campaigns?.[0];
+    if (!copy) {
+      window.alert(result.error ?? "No se ha podido duplicar la campaña.");
+      return;
+    }
+    router.push(`/campanas/${copy.id}`);
+    router.refresh();
+  }
+
   const remove = () =>
     run({ method: "DELETE" }, "No se ha podido eliminar la campaña.", () => {
       if (afterDelete) router.push(afterDelete);
@@ -48,7 +63,10 @@ export function CampaignActions({ id, name, afterDelete }: { id: string; name: s
 
   return (
     <>
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={duplicate}>
+          {busy && mode === null ? "Duplicando…" : "Duplicar"}
+        </Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => open("rename")}>
           Cambiar nombre
         </Button>

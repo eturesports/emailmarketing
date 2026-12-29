@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CampaignActions } from "@/components/campaign-actions";
+import { CampaignBulk, CampaignCheck } from "@/components/campaign-bulk";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -80,6 +81,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           />
         </Card>
       ) : (
+        <CampaignBulk>
         <div className="space-y-3">
           {campaigns.map((campaign) => {
             const isSending = campaign.status === CAMPAIGN_STATUS.SENDING;
@@ -163,13 +165,15 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                     </div>
                   ) : null}
                 </Link>
-                <div className="flex justify-end border-t border-line-soft px-3 py-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line-soft px-3 py-1.5">
+                  <CampaignCheck id={campaign.id} name={campaign.name} />
                   <CampaignActions id={campaign.id} name={campaign.name} />
                 </div>
               </Card>
             );
           })}
         </div>
+        </CampaignBulk>
       )}
     </>
   );

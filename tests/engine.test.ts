@@ -432,3 +432,31 @@ test("el pie del correo lleva el nombre de la marca del remitente", async () => 
   await processCampaign(campaign.id);
   assert.ok(resend.calls[0].emails[0].html.includes("European Recruiting Soccer Tour"));
 });
+
+test("duplicar una campaña copia contenido, listas y seguimientos, y nada de lo enviado", async () => {
+  const { campaign } = await createCampaign(2);
+  await prisma.sequenceStep.create({ data: { campaignId: campaign.id, position: 1, delayHours: 48, subject: "Otra vez", html: "<p>Hola</p>" } });
+  fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+
+  const { duplicateCampaign, copyName } = await import("../src/lib/campaign-duplicate");
+  const first = await duplicateCampaign(campaign.id, null);
+  const second = await duplicateCampaign(campaign.id, null);
+  assert.ok(first && second);
+  assert.notEqual(first.name, second.name);
+  assert.equal(copyName("Tour (copia)", new Set(["Tour (copia)"])), "Tour (copia 2)");
+
+  const original = await prisma.campaign.findUniqueOrThrow({ where: { id: campaign.id }, include: { lists: true } });
+  const copy = await prisma.campaign.findUniqueOrThrow({ where: { id: first.id }, include: { lists: true, steps: true, recipients: true } });
+  assert.equal(copy.status, "DRAFT");
+  assert.equal(copy.html, original.html);
+  assert.equal(copy.subject, original.subject);
+  assert.deepEqual(copy.lists.map((entry) => entry.listId), original.lists.map((entry) => entry.listId));
+  assert.equal(copy.steps.length, 1);
+  assert.equal(copy.steps[0].subject, "Otra vez");
+  assert.equal(copy.recipients.length, 0);
+  assert.equal(copy.sentCount, 0);
+  assert.equal(copy.scheduledAt, null);
+  assert.ok(original.sentCount > 0);
+});
