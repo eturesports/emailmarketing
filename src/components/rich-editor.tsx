@@ -68,6 +68,9 @@ export function RichEditor({
   const [mode, setMode] = useState<Mode>(() => (isDesignedHtml(value) ? "html" : "visual"));
   const [htmlView, setHtmlView] = useState<"code" | PreviewDevice>("code");
   const [picking, setPicking] = useState(false);
+  /** El dato elegido en «{ }», a la espera de su texto de refuerzo. */
+  const [pending, setPending] = useState<{ key: string; label: string } | null>(null);
+  const [fallback, setFallback] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const preview = useRef<EmailPreviewHandle>(null);
@@ -146,6 +149,17 @@ export function RichEditor({
       textarea.focus();
       textarea.setSelectionRange(start + text.length, start + text.length);
     });
+  }
+
+  /** Pone el dato elegido, con su texto de refuerzo si se ha escrito uno. */
+  function insertField() {
+    if (!pending) return;
+    // Ni llaves ni barras: son las que delimitan la etiqueta.
+    const text = fallback.replace(/[{}|]/g, "").trim();
+    const tag = text ? `{{${pending.key} | ${text}}}` : `{{${pending.key}}}`;
+    setPending(null);
+    setFallback("");
+    insert(escapeHtml(tag), tag);
   }
 
   function addLink() {
@@ -235,7 +249,11 @@ export function RichEditor({
           value=""
           onChange={(event) => {
             const key = event.target.value;
-            if (key) insert(`{{${key}}}`, `{{${key}}}`);
+            const field = fields.find((entry) => entry.key === key);
+            if (!field) return;
+            if (mode === "visual") remember();
+            setFallback("");
+            setPending({ key: field.key, label: field.label });
           }}
         >
           <option value="">{"{ }"}</option>
@@ -316,6 +334,44 @@ export function RichEditor({
           </button>
         ) : null}
       </div>
+
+      {pending ? (
+        <form
+          className="flex flex-wrap items-end gap-2 border-b border-line bg-surface-2 px-5 py-3 sm:px-6"
+          onSubmit={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            insertField();
+          }}
+        >
+          <div className="min-w-[12rem] flex-1">
+            <label htmlFor="field-fallback" className="mb-1 block text-xs text-ink-muted">
+              {pending.label}: qué poner si el contacto no tiene este dato
+            </label>
+            <input
+              id="field-fallback"
+              autoFocus
+              value={fallback}
+              maxLength={80}
+              onChange={(event) => setFallback(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  setPending(null);
+                }
+              }}
+              placeholder="Opcional. Por ejemplo: Coach"
+              className="field h-10 w-full"
+            />
+          </div>
+          <button type="submit" className="tap h-10 rounded-lg bg-brand px-4 text-sm font-medium text-white hover:bg-brand-strong">
+            Insertar
+          </button>
+          <button type="button" className="tap h-10 rounded-lg px-3 text-sm text-ink-muted hover:bg-surface-3" onClick={() => setPending(null)}>
+            Cancelar
+          </button>
+        </form>
+      ) : null}
 
       {visual ? (
         <div className="relative">
