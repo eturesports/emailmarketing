@@ -273,7 +273,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
     prisma.recipient.findMany({
       where: { campaignId: id },
       include: { contact: { select: { email: true, firstName: true, lastName: true } } },
-      orderBy: [{ sentAt: "desc" }, { id: "asc" }],
+      orderBy: [{ sentAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
       take: 200,
     }),
     prisma.recipient.count({

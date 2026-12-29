@@ -241,11 +241,14 @@ test("seguimiento: los filtros de correo no cuentan como una persona", async () 
   assert.equal(countsAsHuman("all", "Barracuda Sentinel", 1), true);
   assert.equal(countsAsHuman("flexible", "Barracuda Sentinel (EE)", 300), false);
   assert.equal(countsAsHuman("flexible", "python-requests/2.31", 300), false);
-  assert.equal(countsAsHuman("flexible", chrome, 2), true);
-  assert.equal(countsAsHuman("flexible", null, 2), true);
-  assert.equal(countsAsHuman("strict", chrome, 2), false, "en el primer minuto es el filtro, no la persona");
-  assert.equal(countsAsHuman("strict", chrome, 600), true);
-  assert.equal(countsAsHuman("strict", null, 600), false);
+  assert.equal(countsAsHuman("flexible", chrome, 120), false, "recién enviado es el filtro, aunque parezca un navegador");
+  assert.equal(countsAsHuman("flexible", chrome, 400), true);
+  assert.equal(countsAsHuman("flexible", null, 400), true);
+  assert.equal(countsAsHuman("flexible", chrome, null), true);
+  assert.equal(countsAsHuman("all", chrome, 2), true);
+  assert.equal(countsAsHuman("strict", chrome, 600), false);
+  assert.equal(countsAsHuman("strict", chrome, 1200), true);
+  assert.equal(countsAsHuman("strict", null, 1200), false);
 });
 
 test("entregabilidad: el diagnóstico sale de lo que dice el DNS", async () => {

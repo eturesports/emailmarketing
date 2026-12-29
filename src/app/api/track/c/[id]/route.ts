@@ -4,7 +4,7 @@ import { decodeClickTarget, verifyUrlSignature } from "@/lib/tracking";
 import { EVENT_TYPE } from "@/lib/constants";
 import { hashIp } from "@/lib/crypto";
 import { getTrackingMode } from "@/lib/settings";
-import { countsAsHuman } from "@/lib/tracking-filter";
+import { BURST_SECONDS, TRACKING_MODE, countsAsHuman } from "@/lib/tracking-filter";
 import { absoluteUrl } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +51,22 @@ async function recordClick(trackingId: string, url: string, request: NextRequest
   const userAgent = request.headers.get("user-agent");
   const sinceSent = recipient.sentAt ? (Date.now() - recipient.sentAt.getTime()) / 1000 : null;
   // Lo que hacen los filtros de correo no es una persona leyendo (ver lib/tracking-filter.ts).
-  if (!countsAsHuman(await getTrackingMode(), userAgent, sinceSent)) return;
+  const mode = await getTrackingMode();
+  if (!countsAsHuman(mode, userAgent, sinceSent)) return;
+
+  // Un filtro que revisa el correo más tarde pulsa todos sus enlaces seguidos.
+  if (mode !== TRACKING_MODE.ALL) {
+    const burst = await prisma.event.findFirst({
+      where: {
+        recipientId: recipient.id,
+        type: EVENT_TYPE.CLICK,
+        url: { not: url.slice(0, 900) },
+        createdAt: { gte: new Date(Date.now() - BURST_SECONDS * 1000) },
+      },
+      select: { id: true },
+    });
+    if (burst) return;
+  }
 
   const isFirstClick = recipient.firstClickedAt === null;
   const now = new Date();
