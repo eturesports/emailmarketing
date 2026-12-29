@@ -37,6 +37,9 @@ type Params = { params: Promise<{ id: string }> };
 /** Estados en los que el contenido de la campaña todavía se puede editar. */
 const EDITABLE = new Set<string>([CAMPAIGN_STATUS.DRAFT, CAMPAIGN_STATUS.SCHEDULED, CAMPAIGN_STATUS.PAUSED]);
 
+/** Lo que se puede cambiar en cualquier estado. */
+const ALWAYS = new Set(["name", "autopilot", "businessHoursOnly", "sendRatePerHour"]);
+
 export async function PATCH(request: NextRequest, { params }: Params) {
   return handleApi(async () => {
     await requireApiUser();
@@ -52,8 +55,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     // Cambiar el contenido de una campaña ya enviada falsearía el histórico:
     // lo que quedó en los buzones no se puede reescribir.
-    // El nombre es interno y se puede cambiar siempre.
-    const touchesContent = Object.keys(fields).some((key) => key !== "name") || listIds !== undefined || viewIds !== undefined || senderIds !== undefined;
+    // El nombre es interno y se puede cambiar siempre. El horario y el ritmo
+    // también: solo afectan a lo que queda por salir.
+    const touchesContent = Object.keys(fields).some((key) => !ALWAYS.has(key)) || listIds !== undefined || viewIds !== undefined || senderIds !== undefined;
     if (touchesContent && !EDITABLE.has(campaign.status)) {
       throw new ApiError(409, "Esta campaña ya se está enviando o se ha enviado, así que no se puede editar.");
     }

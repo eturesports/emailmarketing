@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CampaignActions } from "@/components/campaign-actions";
+import { CampaignSchedule } from "@/components/campaign-schedule";
 import { parseSheetSource, sheetFieldKeys } from "@/lib/sheet-source";
 import { parseAutopilot } from "@/lib/autopilot";
 import Link from "next/link";
@@ -86,6 +87,15 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
               kind="campaign"
               label={CAMPAIGN_STATUS_LABELS[campaign.status as CampaignStatus] ?? campaign.status}
             />
+            {campaign.status === CAMPAIGN_STATUS.SENDING ? (
+              <CampaignSchedule
+                id={campaign.id}
+                autopilot={parseAutopilot(campaign.autopilot)}
+                businessHoursOnly={campaign.businessHoursOnly}
+                ratePerHour={campaign.sendRatePerHour}
+                remaining={Math.max(0, campaign.totalRecipients - campaign.sentCount - campaign.failedCount)}
+              />
+            ) : null}
             <CampaignActions id={campaign.id} name={campaign.name} afterDelete="/campanas" />
           </div>
         }
