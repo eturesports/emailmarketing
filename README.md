@@ -374,9 +374,11 @@ npm run worker -- --once  # una sola pasada (para cron del sistema)
 
 En producción hay dos opciones equivalentes:
 
-- **Vercel** — `vercel.json` ya programa `/api/cron`: cada 5 minutos en horario de
-  envío de Estados Unidos (14:00 a 23:00 UTC, de lunes a viernes) y una vez por
-  hora el resto, para que la base gratuita de Neon pueda dormirse.
+- **Vercel** — `vercel.json` ya programa `/api/cron`: cada 5 minutos de 13:00 a
+  24:00 UTC de lunes a viernes (la jornada de Estados Unidos) y una vez por hora
+  el resto. Fuera de esa franja la base de Neon puede dormirse: cada pasada la
+  despierta unos minutos, y tenerla despierta todo el mes triplica sus horas de
+  cómputo.
 - **Servidor propio** — un cron que llame al endpoint:
 
   ```cron
