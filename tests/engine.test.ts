@@ -6,6 +6,7 @@ import { withSignature } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
 import { buildQueue, processCampaign, runQueue } from "../src/lib/sender";
 import { handleResendEvent } from "../src/lib/resend-events";
+import { countBouncedInLists, removeBouncedFromLists } from "../src/lib/bounces";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
 import { withWorkerLock } from "../src/lib/lock";
@@ -198,6 +199,16 @@ test("cada dominio lleva su propio calentamiento; el plan es de todos", async ()
   await setResendMonthlyLimit(160);
   const [, limited] = await getCapacity([first.sender, other]);
   assert.equal(limited.remaining, 10);
+});
+
+test("los rebotados salen de las listas y siguen marcados", async () => {
+  const { contacts, list } = await createCampaign(3);
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { status: "BOUNCED", bouncedAt: new Date() } });
+  assert.equal(await countBouncedInLists(), 1);
+  assert.equal(await removeBouncedFromLists(), 1);
+  assert.equal(await prisma.listMembership.count({ where: { listId: list.id } }), 2);
+  assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: contacts[0].id } })).status, "BOUNCED");
+  assert.equal(await countBouncedInLists(), 0);
 });
 
 test("sin dirección postal no sale nada", async () => {

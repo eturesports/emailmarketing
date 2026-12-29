@@ -58,12 +58,13 @@ export const NAV: readonly NavItem[] = [
   { href: "/ajustes", label: "Cuenta", icon: IconSettings, group: "Cuenta" },
   { href: "/listas", label: "Listas", icon: IconList, hidden: true },
   { href: "/bajas", label: "Bajas", icon: IconUsers, hidden: true },
+  { href: "/rebotes", label: "Rebotes", icon: IconUsers, hidden: true },
   { href: "/bloqueados", label: "Bloqueados", icon: IconShield, hidden: true },
   { href: "/importar", label: "Importar", icon: IconUpload, hidden: true },
 ];
 
 /** Pantallas que cuelgan de Contactos: lo mantienen marcado en el menú. */
-const UNDER_CONTACTS = ["/listas", "/bajas", "/bloqueados", "/importar"];
+const UNDER_CONTACTS = ["/listas", "/bajas", "/rebotes", "/bloqueados", "/importar"];
 
 /** El menú de comandos escucha este evento en `window` para abrirse. */
 export const COMMAND_MENU_EVENT = "eture:command-menu";
