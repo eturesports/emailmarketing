@@ -13,7 +13,7 @@ import { AUTOPILOT_DAYS, AUTOPILOT_ZONES, type Autopilot, allDayAutopilot, defau
 import { AutopilotEditor, autopilotProblem } from "./autopilot-editor";
 import { Modal, Switch } from "./modal";
 import { RichEditor } from "./rich-editor";
-import { RecipientsDialog } from "./recipients-dialog";
+import { type LeftOut, RecipientsDialog } from "./recipients-dialog";
 import type { SheetInfo } from "./sheet-recipients";
 
 export type EditableCampaign = {
@@ -39,7 +39,7 @@ export type EditableCampaign = {
   totalRecipients: number;
 };
 
-type ListOption = { id: string; name: string; color: string; contactCount: number };
+type ListOption = { id: string; name: string; color: string; contactCount: number; left?: LeftOut | null };
 export type ViewOption = { id: string; name: string; contactCount: number };
 
 export type SenderOption = {

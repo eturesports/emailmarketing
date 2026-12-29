@@ -136,6 +136,19 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
       prisma.contact.findMany({ select: { customFields: true }, take: 50, orderBy: { updatedAt: "desc" } }),
     ]);
 
+    // Por qué una lista alcanza a menos gente de la que tiene: se cuenta a quién
+    // deja fuera cada motivo, para decirlo en «Elegir destinatarios».
+    const leftRows = await prisma.$queryRaw<{ listId: string; total: number; noConsent: number; notSubscribed: number; invalid: number }[]>`
+      SELECT m."listId",
+             COUNT(*)::int AS total,
+             (COUNT(*) FILTER (WHERE c."status" = 'SUBSCRIBED' AND (c."consentSource" IS NULL OR c."consentAt" IS NULL)))::int AS "noConsent",
+             (COUNT(*) FILTER (WHERE c."status" <> 'SUBSCRIBED'))::int AS "notSubscribed",
+             (COUNT(*) FILTER (WHERE c."status" = 'SUBSCRIBED' AND c."verification" = 'INVALID'))::int AS invalid
+      FROM "ListMembership" m JOIN "Contact" c ON c."id" = m."contactId"
+      GROUP BY m."listId"`;
+    const leftOut = new Map(leftRows.map((row) => [row.listId, row]));
+
+
     // Capacidad restante de cada cuenta en la ventana móvil de 24 h, para poder
     // mostrar en el editor cuántos correos caben ahora mismo.
     const capacity = await getCapacity(senderAccounts);
@@ -211,6 +224,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
             name: list.name,
             color: list.color,
             contactCount: list._count.memberships,
+            left: leftOut.get(list.id) ?? null,
           }))}
           views={savedViews.map((view, index) => ({ id: view.id, name: view.name, contactCount: viewCounts[index] }))}
           senders={senders}

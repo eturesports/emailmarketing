@@ -9,7 +9,21 @@ import { type SheetInfo, SheetRecipients } from "./sheet-recipients";
 import { Alert, Button, Input, LinkButton, Spinner } from "./ui";
 import { IconList, IconUpload, IconUsers } from "./icons";
 
-type ListOption = { id: string; name: string; color: string; contactCount: number };
+/** A cuántos de una lista deja fuera cada motivo. */
+export type LeftOut = { total: number; noConsent: number; notSubscribed: number; invalid: number };
+type ListOption = { id: string; name: string; color: string; contactCount: number; left?: LeftOut | null };
+
+/** «3 en la lista. No reciben: 3 sin permiso anotado.» o null si reciben todos. */
+function leftOutText(list: ListOption): string | null {
+  const left = list.left;
+  if (!left || left.total <= list.contactCount) return null;
+  const reasons = [
+    left.noConsent ? `${formatNumber(left.noConsent)} sin permiso anotado (origen y fecha)` : null,
+    left.notSubscribed ? `${formatNumber(left.notSubscribed)} de baja, rebotados o con queja` : null,
+    left.invalid ? `${formatNumber(left.invalid)} con dirección no válida` : null,
+  ].filter(Boolean);
+  return `${formatNumber(left.total)} en la lista. No reciben: ${reasons.join(", ")}.`;
+}
 type ViewOption = { id: string; name: string; contactCount: number };
 type Source = "listas" | "pegar" | "csv" | "hoja";
 
@@ -106,13 +120,24 @@ export function RecipientsDialog({
                   <div className="space-y-1.5">
                     {lists.map((list) => {
                       const checked = listIds.includes(list.id);
+                      const why = leftOutText(list);
                       return (
-                        <label key={list.id} className={`${ROW} ${checked ? "border-brand-soft bg-brand-tint" : "border-line"}`}>
-                          <input type="checkbox" checked={checked} onChange={() => onToggleList(list.id)} className="size-4 shrink-0 accent-brand" />
-                          <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: list.color }} />
-                          <span className="min-w-0 flex-1 truncate text-sm">{list.name}</span>
-                          <span className="shrink-0 text-xs tabular-nums text-ink-faint">{formatNumber(list.contactCount)}</span>
-                        </label>
+                        <div key={list.id}>
+                          <label className={`${ROW} ${checked ? "border-brand-soft bg-brand-tint" : "border-line"}`}>
+                            <input type="checkbox" checked={checked} onChange={() => onToggleList(list.id)} className="size-4 shrink-0 accent-brand" />
+                            <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: list.color }} />
+                            <span className="min-w-0 flex-1 truncate text-sm">{list.name}</span>
+                            <span className="shrink-0 text-xs tabular-nums text-ink-faint">{formatNumber(list.contactCount)}</span>
+                          </label>
+                          {why ? (
+                            <p className={`mt-1 px-1 text-xs ${list.contactCount === 0 ? "text-danger" : "text-ink-faint"}`}>
+                              {why}{" "}
+                              <a href={`/listas/${list.id}`} target="_blank" rel="noreferrer" className="text-brand underline">
+                                Ver la lista
+                              </a>
+                            </p>
+                          ) : null}
+                        </div>
                       );
                     })}
                   </div>
