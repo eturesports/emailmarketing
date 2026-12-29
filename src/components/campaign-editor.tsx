@@ -1,5 +1,6 @@
 "use client";
 
+import { DEVICE_OPTIONS, EmailPreview, ViewTabs, type PreviewDevice } from "./email-preview";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -125,6 +126,7 @@ export function CampaignEditor({
     if (initial.scheduledAt) setScheduleAt(toLocalInputValue(new Date(initial.scheduledAt)));
   }, [initial.scheduledAt]);
   const [showPreview, setShowPreview] = useState(false);
+  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
 
   const reach = useMemo(
     () =>
@@ -809,16 +811,12 @@ export function CampaignEditor({
       {showPreview ? (
         <Modal title="Vista previa" size="lg" onClose={() => setShowPreview(false)} footer={<Button type="button" variant="secondary" onClick={() => setShowPreview(false)}>Cerrar</Button>}>
           <p className="mb-1 text-xs text-ink-faint">Asunto</p>
-          <p className="mb-3 text-sm font-medium">{campaign.subject || "Sin asunto"}</p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 text-sm font-medium">{campaign.subject || "Sin asunto"}</p>
+            <ViewTabs label="Dónde se ve" value={previewDevice} onChange={setPreviewDevice} options={DEVICE_OPTIONS} />
+          </div>
           <div className="overflow-hidden rounded-xl border border-line">
-            <iframe
-              title="Vista previa del correo"
-              // El HTML del correo se aísla en un iframe con sandbox: no puede
-              // ejecutar scripts ni heredar los estilos del panel.
-              sandbox=""
-              srcDoc={`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;padding:20px;background:#fff;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1d1d1f}img{max-width:100%;height:auto}</style></head><body>${campaign.html}</body></html>`}
-              className="h-[60dvh] w-full bg-white"
-            />
+            <EmailPreview html={campaign.html} device={previewDevice} />
           </div>
           <p className="mt-2 text-xs text-ink-faint">
             Al enviar se añaden el pie con la dirección y el enlace de baja, y los datos entre llaves se cambian por los de cada contacto.

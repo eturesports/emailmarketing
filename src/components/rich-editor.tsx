@@ -1,5 +1,6 @@
 "use client";
 
+import { DEVICE_OPTIONS, EmailPreview, ViewTabs, type PreviewDevice } from "./email-preview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escapeHtml, isDesignedHtml, safeHtml, safeLink } from "@/lib/html-safe";
 import { Modal } from "./modal";
@@ -65,6 +66,7 @@ export function RichEditor({
   placeholder?: string;
 }) {
   const [mode, setMode] = useState<Mode>(() => (isDesignedHtml(value) ? "html" : "visual"));
+  const [htmlView, setHtmlView] = useState<"code" | PreviewDevice>("code");
   const [picking, setPicking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -176,6 +178,8 @@ export function RichEditor({
   }
 
   const visual = mode === "visual";
+  // En HTML: el código, o el correo pintado como en un ordenador o un teléfono.
+  const showing = visual ? "code" : htmlView;
   // Pulsar un botón no debe quitar el cursor de la caja.
   const keep = (event: React.MouseEvent) => event.preventDefault();
 
@@ -331,6 +335,16 @@ export function RichEditor({
         </div>
       ) : (
         <>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-2 sm:px-6">
+            <ViewTabs
+              label="Cómo ver el correo"
+              value={htmlView}
+              onChange={setHtmlView}
+              options={[{ value: "code", label: "Código" }, ...DEVICE_OPTIONS]}
+            />
+            {showing === "code" ? null : <span className="text-xs text-ink-faint">Así se ve el diseño. Para cambiarlo, vuelve a «Código».</span>}
+          </div>
+          {showing === "code" ? null : <EmailPreview html={value} device={showing} heightClass="h-[560px]" />}
           <textarea
             ref={area}
             value={value}
@@ -338,7 +352,7 @@ export function RichEditor({
             spellCheck={false}
             placeholder="<p>Hola {{firstName}}:</p>"
             aria-label="Contenido HTML del correo"
-            className="block h-[420px] w-full resize-y border-0 bg-surface-2 px-5 py-4 font-mono text-xs leading-relaxed text-ink outline-none sm:px-6"
+            className={`${showing === "code" ? "block" : "hidden"} h-[420px] w-full resize-y border-0 bg-surface-2 px-5 py-4 font-mono text-xs leading-relaxed text-ink outline-none sm:px-6`}
           />
           {designed ? (
             <p className="border-t border-line px-5 py-2 text-xs text-ink-faint sm:px-6">
