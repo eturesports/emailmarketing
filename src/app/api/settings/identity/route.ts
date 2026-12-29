@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
 const schema = z.object({
   company: z.string().trim().min(2).max(120),
   address: z.string().trim().min(10).max(300),
+  /** Frase del pie de cada marca; vacía vuelve a la habitual. */
+  reasons: z.object({ ETURE: z.string().trim().max(300), ERST: z.string().trim().max(300) }).partial().optional(),
 });
 
 /** Empresa y dirección postal que cierran cada correo. */

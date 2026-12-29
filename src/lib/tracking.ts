@@ -137,7 +137,8 @@ export type UnsubscribeFooterOptions = {
   base?: string;
 };
 
-export type MailIdentity = { company: string; address: string };
+/** `reason` es la frase propia de la marca que explica por qué llega el correo; vacía, va la habitual. */
+export type MailIdentity = { company: string; address: string; reason?: string };
 
 /** Los contactos son de Estados Unidos: inglés salvo que conste español. */
 export function isSpanish(language: string | null | undefined): boolean {
@@ -158,7 +159,10 @@ export function buildUnsubscribeFooter({
 }: UnsubscribeFooterOptions): string {
   const url = escapeAttribute(unsubscribeUrl(token, campaignId, base));
   const sender = escapeHtmlText(senderName);
-  const reason = isSpanish(language)
+  const own = identity.reason?.trim();
+  const reason = own
+    ? escapeHtmlText(own)
+    : isSpanish(language)
     ? `Recibes este correo porque diste permiso para recibir comunicaciones de ${sender}.`
     : `You are receiving this email because you agreed to receive communications from ${sender}.`;
   const signature = [identity.company, identity.address].filter(Boolean).map(escapeHtmlText).join(" · ");

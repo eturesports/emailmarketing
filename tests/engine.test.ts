@@ -481,3 +481,26 @@ test("fuera de horario no sale nada; al abrir el horario, la siguiente pasada en
   assert.equal(after.sentCount, 2);
   assert.equal(after.lastError, null);
 });
+
+test("la frase propia del pie sustituye a la habitual solo en su marca, y la baja sigue", async () => {
+  await prisma.setting.upsert({ where: { key: "mail.reason.ERST" }, create: { key: "mail.reason.ERST", value: "You joined our <coaches> list." }, update: { value: "You joined our <coaches> list." } });
+  try {
+    const erst = await createCampaign(1);
+    await prisma.sender.update({ where: { id: erst.sender.id }, data: { brand: "ERST" } });
+    let resend = fakeResend();
+    await buildQueue(erst.campaign.id);
+    await processCampaign(erst.campaign.id);
+    const html = resend.calls[0].emails[0].html;
+    assert.ok(html.includes("You joined our &lt;coaches&gt; list."));
+    assert.ok(!html.includes("You are receiving this email"));
+    assert.ok(html.includes("Unsubscribe"));
+
+    const eture = await createCampaign(1);
+    resend = fakeResend();
+    await buildQueue(eture.campaign.id);
+    await processCampaign(eture.campaign.id);
+    assert.ok(resend.calls[0].emails[0].html.includes("You are receiving this email"));
+  } finally {
+    await prisma.setting.delete({ where: { key: "mail.reason.ERST" } });
+  }
+});

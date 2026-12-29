@@ -1,5 +1,6 @@
 "use client";
 
+import { BRANDS, BRAND_KEYS, type BrandKey } from "@/lib/brand";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, Input, Select } from "./ui";
@@ -58,7 +59,7 @@ export function SettingsForm({
   currentUserId: string;
   resendConfig: ResendConfigView;
   trackingConfig: TrackingConfigView;
-  mailIdentity: { company: string; address: string };
+  mailIdentity: { company: string; address: string; reasons: Record<BrandKey, string> };
   safety: SafetyView;
   /** Tope de Resend de hoy, ya con el arranque gradual. */
   todayLimit: number;
@@ -226,6 +227,28 @@ export function SettingsForm({
                   onChange={(event) => setIdentity((current) => ({ ...current, address: event.target.value }))}
                 />
               </div>
+            </div>
+            <div className="space-y-3">
+              <p className="text-sm text-ink-muted">
+                Frase que explica por qué llega el correo, una por marca. Si la dejas vacía va la habitual. Debajo se añaden siempre la
+                empresa, la dirección y el enlace de baja.
+              </p>
+              {BRAND_KEYS.map((brand) => (
+                <div key={brand}>
+                  <label className="label" htmlFor={`mailReason-${brand}`}>
+                    Frase del pie de {BRANDS[brand].label}
+                  </label>
+                  <Input
+                    id={`mailReason-${brand}`}
+                    value={identity.reasons[brand]}
+                    maxLength={300}
+                    placeholder={`You are receiving this email because you agreed to receive communications from ${brand === "ETURE" ? identity.company || "Eture Sports" : BRANDS[brand].label}.`}
+                    onChange={(event) =>
+                      setIdentity((current) => ({ ...current, reasons: { ...current.reasons, [brand]: event.target.value } }))
+                    }
+                  />
+                </div>
+              ))}
             </div>
             <div className="flex justify-end">
               <Button type="submit" variant="secondary" disabled={savingIdentity}>

@@ -28,7 +28,12 @@ export function brandForEmail(email: string): BrandKey {
  * El nombre que cierra el correo. Eture usa el de los ajustes (se puede
  * cambiar en Cuenta); las demás marcas, el suyo. La dirección postal es la misma.
  */
-export function brandIdentity<T extends { company: string; address: string }>(identity: T, brand: string | null | undefined): T {
+export function brandIdentity<T extends { company: string; address: string; reasons?: Partial<Record<BrandKey, string>> }>(
+  identity: T,
+  brand: string | null | undefined,
+): T & { reason: string } {
   const key = brandKey(brand);
-  return key === "ETURE" ? identity : { ...identity, company: BRANDS[key].label };
+  // La frase del pie es de cada marca.
+  const reason = identity.reasons?.[key] ?? "";
+  return key === "ETURE" ? { ...identity, reason } : { ...identity, company: BRANDS[key].label, reason };
 }

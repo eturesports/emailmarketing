@@ -2,7 +2,7 @@ import { prisma } from "./db";
 import { encrypt, tryDecrypt } from "./crypto";
 import { RESEND_DEFAULT_DAILY_LIMIT, RESEND_DEFAULT_MONTHLY_LIMIT, SETTING_KEYS } from "./constants";
 import { env } from "./env";
-import { BRANDS, brandKey } from "./brand";
+import { BRANDS, BRAND_KEYS, type BrandKey, brandKey } from "./brand";
 import { verifyTrackingDomain } from "./tracking-domain";
 import { parseTrackingMode, type TrackingMode } from "./tracking-filter";
 
@@ -207,17 +207,33 @@ export async function getTrackingConfig(): Promise<TrackingConfig> {
  * Empresa y dirección postal que cierran cada correo. La ley de Estados Unidos
  * (CAN-SPAM) exige la dirección, así que sin ella no se envía ninguna campaña.
  */
-export async function getMailIdentity(): Promise<{ company: string; address: string }> {
-  const [company, address] = await Promise.all([
+export async function getMailIdentity(): Promise<{ company: string; address: string; reasons: Record<BrandKey, string> }> {
+  const [company, address, ...reasons] = await Promise.all([
     readRaw(SETTING_KEYS.MAIL_COMPANY),
     readRaw(SETTING_KEYS.MAIL_ADDRESS),
+    ...BRAND_KEYS.map((brand) => readRaw(reasonKey(brand))),
   ]);
-  return { company: company?.trim() || "Eture Sports", address: address?.trim() ?? "" };
+  return {
+    company: company?.trim() || "Eture Sports",
+    address: address?.trim() ?? "",
+    reasons: Object.fromEntries(BRAND_KEYS.map((brand, index) => [brand, reasons[index]?.trim() ?? ""])) as Record<BrandKey, string>,
+  };
 }
 
-export async function setMailIdentity(identity: { company: string; address: string }): Promise<void> {
+/** La frase con la que cada marca explica en el pie por qué llega el correo. */
+const reasonKey = (brand: BrandKey) => `mail.reason.${brand}`;
+
+export async function setMailIdentity(identity: {
+  company: string;
+  address: string;
+  reasons?: Partial<Record<BrandKey, string>>;
+}): Promise<void> {
   await write(SETTING_KEYS.MAIL_COMPANY, identity.company.trim());
   await write(SETTING_KEYS.MAIL_ADDRESS, identity.address.trim());
+  for (const brand of BRAND_KEYS) {
+    const reason = identity.reasons?.[brand];
+    if (reason !== undefined) await write(reasonKey(brand), reason.trim());
+  }
 }
 
 /**
