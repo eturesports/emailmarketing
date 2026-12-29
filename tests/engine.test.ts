@@ -6,7 +6,7 @@ import { withSignature } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
 import { buildQueue, processCampaign, runQueue } from "../src/lib/sender";
 import { handleResendEvent } from "../src/lib/resend-events";
-import { getResendCeiling, recordSend } from "../src/lib/quota";
+import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
 import { withWorkerLock } from "../src/lib/lock";
 import { getSafetyStatus } from "../src/lib/safety";
@@ -178,6 +178,26 @@ test("arranque gradual y tope mensual", async () => {
   });
   await recordSend("resend", 40);
   assert.equal(await getResendCeiling(), 100);
+});
+
+test("cada dominio lleva su propio calentamiento; el plan es de todos", async () => {
+  await setRampEnabled(true);
+  const { campaign, sender } = await createCampaign(200);
+  fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+
+  const other = await prisma.sender.create({
+    data: { label: "Otra marca", fromEmail: "hello@news.otra.test", transport: "RESEND", dailyQuota: 50_000 },
+  });
+  const [first, second] = await getCapacity([await prisma.sender.findUniqueOrThrow({ where: { id: sender.id } }), other]);
+  assert.equal(first.remaining, 0, "el dominio que ha enviado ha gastado su tope");
+  assert.equal(second.remaining, 150, "el otro dominio conserva el suyo entero");
+
+  // El plan contratado sí es común: si no queda, no sale nada de ningún dominio.
+  await setResendMonthlyLimit(160);
+  const [, limited] = await getCapacity([first.sender, other]);
+  assert.equal(limited.remaining, 10);
 });
 
 test("sin dirección postal no sale nada", async () => {

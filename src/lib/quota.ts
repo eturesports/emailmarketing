@@ -46,12 +46,14 @@ export function windowBuckets(now = new Date()): string[] {
  *                  de la dirección, así que todos sus alias comparten cubo.
  *   - SMTP_RELAY → la cuenta que se autentica en el relay, que puede no ser la
  *                  misma que autorizó OAuth.
- *   - RESEND     → uno solo para toda la instalación: el plan es del equipo.
+ *   - RESEND     → el dominio desde el que escribe: la reputación, y con ella
+ *                  el arranque gradual, es de cada dominio. El plan contratado
+ *                  es del equipo y se cuenta aparte, en `RESEND_KEY`.
  */
 export function quotaKeyFor(sender: Pick<Sender, "transport" | "userId" | "smtpUser" | "fromEmail">): string {
   switch (transportOf(sender)) {
     case TRANSPORT.RESEND:
-      return RESEND_KEY;
+      return resendDomainKey(domainOf(sender.fromEmail));
     case TRANSPORT.SMTP_RELAY:
       return `smtp:${(sender.smtpUser ?? sender.fromEmail).toLowerCase()}`;
     default:
@@ -98,49 +100,101 @@ export function effectiveLimit(sender: Pick<Sender, "transport" | "dailyQuota">,
   return Math.min(ceiling, sender.dailyQuota);
 }
 
+/** Todo lo que sale por Resend, de cualquier dominio: contra esto va el plan. */
 export const RESEND_KEY = "resend";
+
+/** Dominio de una dirección, en minúsculas. */
+export function domainOf(email: string): string {
+  return email.slice(email.lastIndexOf("@") + 1).trim().toLowerCase();
+}
+
+/** Clave de lo enviado por Resend desde un dominio: contra esto va su arranque gradual. */
+export function resendDomainKey(domain: string): string {
+  return `${RESEND_KEY}:${domain}`;
+}
 /** Rebotes y quejas, en los mismos cubos horarios que los envíos. */
 export const RESEND_BOUNCED_KEY = "resend-bounced";
 export const RESEND_COMPLAINED_KEY = "resend-complained";
 
+export type ResendLimits = {
+  /** Lo que deja el plan en 24 h: el menor entre el diario y lo que queda del mensual. */
+  plan: number;
+  /** Lo ya enviado por Resend en las últimas 24 h, entre todos los dominios. */
+  planUsed: number;
+  /** Tope de hoy de un dominio por su arranque gradual; Infinity si no lo limita. */
+  rampFor: (domain: string) => number;
+  /** Envíos de un dominio por día (`YYYY-MM-DD` → cantidad). */
+  byDayFor: (domain: string) => Map<string, number>;
+};
+
 /**
- * Tope de Resend para la ventana de 24 h: el menor entre el diario, lo que queda
- * del mensual y, mientras dure, el del arranque gradual.
+ * Los topes de Resend. El plan (diario y mensual) es uno para todo el equipo;
+ * el arranque gradual se lleva por dominio, porque es la reputación de cada
+ * dominio la que hay que ganarse: lo que envía uno no gasta el tope de otro.
  */
-export async function getResendCeiling(now = new Date()): Promise<number> {
+export async function getResendLimits(now = new Date()): Promise<ResendLimits> {
   const [daily, monthly, ramping, rows] = await Promise.all([
     getResendDailyLimit(),
     getResendMonthlyLimit(),
     isRampEnabled(),
-    prisma.sendLog.findMany({ where: { quotaKey: RESEND_KEY }, select: { hour: true, count: true } }),
+    prisma.sendLog.findMany({
+      where: { OR: [{ quotaKey: RESEND_KEY }, { quotaKey: { startsWith: `${RESEND_KEY}:` } }] },
+      select: { quotaKey: true, hour: true, count: true },
+    }),
   ]);
 
-  // Lo de las últimas 24 h ya lo descuenta quien compara con este tope.
   const recent = new Set(windowBuckets(now));
   const monthAgo = hourBucket(new Date(now.getTime() - 30 * 24 * 3_600_000));
-  const byDay = new Map<string, number>();
+  const byDomain = new Map<string, Map<string, number>>();
+  let planUsed = 0;
   let earlierThisMonth = 0;
 
   for (const row of rows) {
+    if (row.quotaKey === RESEND_KEY) {
+      if (recent.has(row.hour)) planUsed += row.count;
+      else if (row.hour >= monthAgo) earlierThisMonth += row.count;
+      continue;
+    }
+    const domain = row.quotaKey.slice(RESEND_KEY.length + 1);
+    const byDay = byDomain.get(domain) ?? new Map<string, number>();
     const day = row.hour.slice(0, 10);
     byDay.set(day, (byDay.get(day) ?? 0) + row.count);
-    if (row.hour >= monthAgo && !recent.has(row.hour)) earlierThisMonth += row.count;
+    byDomain.set(domain, byDay);
   }
 
-  const ramp = ramping ? rampLimit(byDay, now.toISOString().slice(0, 10)) : Infinity;
-  return Math.max(0, Math.min(daily, monthly - earlierThisMonth, ramp));
+  const today = now.toISOString().slice(0, 10);
+  const byDayFor = (domain: string) => byDomain.get(domain) ?? new Map<string, number>();
+  return {
+    plan: Math.max(0, Math.min(daily, monthly - earlierThisMonth)),
+    planUsed,
+    rampFor: (domain) => (ramping ? rampLimit(byDayFor(domain), today) : Infinity),
+    byDayFor,
+  };
 }
 
-/** Igual que `effectiveLimit`, leyendo el tope de Resend de los ajustes. */
-export async function resolveLimit(sender: Pick<Sender, "transport" | "dailyQuota">): Promise<number> {
-  if (transportOf(sender) !== TRANSPORT.RESEND) return effectiveLimit(sender);
-  return effectiveLimit(sender, await getResendCeiling());
+/** Tope del plan de Resend para la ventana de 24 h, sin contar el arranque gradual. */
+export async function getResendCeiling(now = new Date()): Promise<number> {
+  return (await getResendLimits(now)).plan;
+}
+
+/**
+ * Tope y consumo de un remitente de Resend. El tope es el menor entre el de su
+ * dominio y lo que deja el plan compartido, expresado de forma que
+ * `limit - used` sea lo que de verdad puede salir.
+ */
+function resendAllowance(
+  sender: Pick<Sender, "transport" | "dailyQuota" | "fromEmail">,
+  limits: ResendLimits,
+  domainUsed: number,
+): number {
+  const own = effectiveLimit(sender, Math.min(limits.plan, limits.rampFor(domainOf(sender.fromEmail))));
+  return Math.min(own, domainUsed + Math.max(0, limits.plan - limits.planUsed));
 }
 
 /** Envíos que le quedan a un remitente en la ventana actual. */
 export async function getRemainingQuota(sender: Sender): Promise<number> {
-  const [limit, used] = await Promise.all([resolveLimit(sender), getSentInWindow(quotaKeyFor(sender))]);
-  return Math.max(0, limit - used);
+  const [capacity] = await getCapacity([sender]);
+  return capacity.remaining;
 }
 
 /**
@@ -156,6 +210,20 @@ export async function getResendTotals(since: Date): Promise<{ sent: number; boun
   });
   const total = (key: string) => rows.find((row) => row.quotaKey === key)?._sum.count ?? 0;
   return { sent: total(RESEND_KEY), bounced: total(RESEND_BOUNCED_KEY), complained: total(RESEND_COMPLAINED_KEY) };
+}
+
+/**
+ * Anota envíos de un remitente: en su clave y, si sale por Resend, también en
+ * la del plan compartido. Un número negativo los devuelve.
+ */
+export async function recordSenderSend(
+  sender: Pick<Sender, "transport" | "userId" | "smtpUser" | "fromEmail">,
+  count = 1,
+  client: Pick<typeof prisma, "sendLog"> = prisma,
+  at = new Date(),
+): Promise<void> {
+  await recordSend(quotaKeyFor(sender), count, client, at);
+  if (transportOf(sender) === TRANSPORT.RESEND) await recordSend(RESEND_KEY, count, client, at);
 }
 
 /** Anota envíos en el cubo horario correspondiente. Un número negativo los devuelve. */
@@ -208,17 +276,18 @@ export async function getCapacity(senders: Sender[]): Promise<SenderCapacity[]> 
   const keys = senders.map(quotaKeyFor);
   const used = await getSentInWindowFor(keys);
 
-  // El tope de Resend se lee una sola vez, y sólo si alguien lo usa.
+  // Los topes de Resend se leen una sola vez, y sólo si alguien los usa.
   const needsResend = senders.some((sender) => transportOf(sender) === TRANSPORT.RESEND);
-  const resendLimit = needsResend ? await getResendCeiling() : undefined;
+  const resend = needsResend ? await getResendLimits() : undefined;
 
   const sharing = new Map<string, number>();
   for (const key of keys) sharing.set(key, (sharing.get(key) ?? 0) + 1);
 
   return senders.map((sender, index) => {
     const quotaKey = keys[index];
-    const limit = effectiveLimit(sender, resendLimit);
     const consumed = used.get(quotaKey) ?? 0;
+    const limit =
+      resend && transportOf(sender) === TRANSPORT.RESEND ? resendAllowance(sender, resend, consumed) : effectiveLimit(sender);
     const shares = sharing.get(quotaKey) ?? 1;
 
     return {

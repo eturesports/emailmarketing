@@ -15,7 +15,7 @@ import {
   type Slot,
 } from "./campaign-core";
 import { CONSENT_FILTER, SKIP_REASON, canReceive } from "./consent";
-import { RESEND_KEY, getCapacity, recordSend } from "./quota";
+import { getCapacity, recordSenderSend } from "./quota";
 import {
   RESEND_BATCH_SIZE,
   RESEND_RATE_LIMIT_PER_SECOND,
@@ -381,11 +381,10 @@ async function deliver(pass: Pass, first: SendBatch): Promise<Outcome> {
     // Antes de pedir, no después: si el servidor muere a mitad, tiene que constar
     // que este lote pudo salir.
     // Por lo mismo se descuenta ya del cupo, y sólo se devuelve si seguro que no salió.
-    const { id, attempts, createdAt } = batch;
-    const size = parseIds(batch).length;
+    const { id, attempts } = batch;
     await prisma.$transaction(async (tx) => {
       await tx.sendBatch.update({ where: { id }, data: { attempts: { increment: 1 } } });
-      if (attempts === 0) await recordSend(RESEND_KEY, size, tx, createdAt);
+      if (attempts === 0) await account(batch, 1, tx);
     });
 
     let messageIds: string[];
@@ -558,7 +557,25 @@ async function reject(batch: SendBatch, recipientId: string, message: string): P
 
 /** Devuelve al cupo un lote que con seguridad no salió. */
 async function refund(batch: SendBatch): Promise<void> {
-  await recordSend(RESEND_KEY, -parseIds(batch).length, prisma, batch.createdAt);
+  await account(batch, -1, prisma);
+}
+
+/** Anota (o devuelve) un lote en el cupo de cada remitente que lleva dentro. */
+async function account(
+  batch: SendBatch,
+  sign: 1 | -1,
+  client: Pick<typeof prisma, "sendLog" | "recipient" | "sender">,
+): Promise<void> {
+  const groups = await client.recipient.groupBy({
+    by: ["senderId"],
+    where: { id: { in: parseIds(batch) }, senderId: { not: null } },
+    _count: { _all: true },
+  });
+  const senders = await client.sender.findMany({ where: { id: { in: groups.map((group) => group.senderId as string) } } });
+  for (const group of groups) {
+    const sender = senders.find((entry) => entry.id === group.senderId);
+    if (sender) await recordSenderSend(sender, sign * group._count._all, client, batch.createdAt);
+  }
 }
 
 /** Devuelve a la cola lotes que con seguridad no han salido. */

@@ -17,7 +17,7 @@ import { ResendError, classifyResendError } from "./resend";
 import { buildMergeContext, htmlToPlainText, renderTemplate, withSignature } from "./merge";
 import { oneClickUnsubscribeUrl, prepareHtmlForSend } from "./tracking";
 import { openTransport, transportOf, transportReadiness, type SenderWithUser } from "./transport";
-import { getCapacity, quotaKeyFor, recordSend } from "./quota";
+import { getCapacity, recordSenderSend } from "./quota";
 import { getMailIdentity, getTrackingBaseUrl } from "./settings";
 import {
   INITIAL_STEP_KEY,
@@ -548,7 +548,7 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
           }),
         ]);
 
-        await recordSend(quotaKeyFor(sender));
+        await recordSenderSend(sender);
         slot.remaining -= 1;
         slot.sent += 1;
         sent += 1;
@@ -782,7 +782,7 @@ export async function sendTestEmail(
   }
 
   // La prueba también consume cuota del proveedor, así que se contabiliza.
-  await recordSend(quotaKeyFor(sender));
+  await recordSenderSend(sender);
 }
 
 export { GoogleAuthError };

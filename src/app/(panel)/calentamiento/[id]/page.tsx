@@ -3,8 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { RESEND_KEY } from "@/lib/quota";
-import { RAMP_STEPS, rampLimit } from "@/lib/ramp";
+import { domainOf, getResendLimits } from "@/lib/quota";
+import { RAMP_STEPS } from "@/lib/ramp";
 import { isRampEnabled } from "@/lib/settings";
 import { HEALTH_DAYS, scoreHistory, senderHealth } from "@/lib/sender-health";
 import { warmupStatus } from "@/lib/warmup-status";
@@ -27,16 +27,14 @@ export default async function WarmupAccountPage({ params, searchParams }: { para
   });
   if (!sender) notFound();
 
-  const [health, enabled, logs] = await Promise.all([
+  const [health, enabled, limits] = await Promise.all([
     senderHealth(sender, { fresh: (await searchParams).revisar === "1" }),
     isRampEnabled(),
-    prisma.sendLog.findMany({ where: { quotaKey: RESEND_KEY }, select: { hour: true, count: true } }),
+    getResendLimits(),
   ]);
   const history = await scoreHistory(sender.id);
 
-  const byDay = new Map<string, number>();
-  for (const row of logs) byDay.set(row.hour.slice(0, 10), (byDay.get(row.hour.slice(0, 10)) ?? 0) + row.count);
-  const finished = !Number.isFinite(rampLimit(byDay, new Date().toISOString().slice(0, 10)));
+  const finished = enabled && !Number.isFinite(limits.rampFor(domainOf(sender.fromEmail)));
   const status = warmupStatus(sender, enabled, finished);
 
   const { checks, issues, score, verdict, days, totals, complained, since, until } = health;

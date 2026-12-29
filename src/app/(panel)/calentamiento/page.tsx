@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { RESEND_KEY, getResendCeiling } from "@/lib/quota";
-import { RAMP_STEPS, rampLimit } from "@/lib/ramp";
-import { getResendDailyLimit, isRampEnabled } from "@/lib/settings";
+import { RESEND_KEY, domainOf, getResendLimits } from "@/lib/quota";
+import { RAMP_STEPS } from "@/lib/ramp";
+import { isRampEnabled } from "@/lib/settings";
+import { TRANSPORT } from "@/lib/constants";
 import { formatNumber } from "@/lib/utils";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, ProgressBar, Table, Td, Th } from "@/components/ui";
 import { latestScores } from "@/lib/sender-health";
@@ -21,10 +22,9 @@ export default async function WarmupPage() {
   const senders = await prisma.sender.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, label: true, fromEmail: true, transport: true, isActive: true } });
   const scores = await latestScores(senders.map((sender) => sender.id));
 
-  const [enabled, daily, ceiling, rows] = await Promise.all([
+  const [enabled, limits, rows] = await Promise.all([
     isRampEnabled(),
-    getResendDailyLimit(),
-    getResendCeiling(),
+    getResendLimits(),
     prisma.sendLog.findMany({ where: { quotaKey: RESEND_KEY }, select: { hour: true, count: true } }),
   ]);
 
@@ -32,10 +32,16 @@ export default async function WarmupPage() {
   for (const row of rows) byDay.set(row.hour.slice(0, 10), (byDay.get(row.hour.slice(0, 10)) ?? 0) + row.count);
 
   const today = new Date().toISOString().slice(0, 10);
-  const limit = rampLimit(byDay, today);
-  const finished = !Number.isFinite(limit);
-  const level = finished ? RAMP_STEPS.length : RAMP_STEPS.indexOf(limit as (typeof RAMP_STEPS)[number]);
-  const sentToday = byDay.get(today) ?? 0;
+  // Cada dominio desde el que se escribe por Resend lleva su propia subida.
+  const domains = [...new Set(senders.filter((sender) => sender.transport === TRANSPORT.RESEND).map((sender) => domainOf(sender.fromEmail)))]
+    .sort()
+    .map((domain) => {
+      const limit = limits.rampFor(domain);
+      const finished = !Number.isFinite(limits.rampFor(domain)) && enabled;
+      const level = Number.isFinite(limit) ? RAMP_STEPS.indexOf(limit as (typeof RAMP_STEPS)[number]) : RAMP_STEPS.length;
+      return { domain, limit, finished, level, sentToday: limits.byDayFor(domain).get(today) ?? 0 };
+    });
+  const finishedFor = (email: string) => domains.find((entry) => entry.domain === domainOf(email))?.finished ?? false;
 
   const recent = Array.from({ length: DAYS }, (_, index) => {
     const day = new Date(Date.now() - (DAYS - 1 - index) * 86_400_000).toISOString().slice(0, 10);
@@ -68,7 +74,7 @@ export default async function WarmupPage() {
             </thead>
             <tbody>
               {senders.map((sender) => {
-                const status = warmupStatus(sender, enabled, finished);
+                const status = warmupStatus(sender, enabled, finishedFor(sender.fromEmail));
                 const score = scores.get(sender.id);
                 return (
                   <tr key={sender.id} className="hover:bg-surface-2">
@@ -101,69 +107,69 @@ export default async function WarmupPage() {
         )}
       </Card>
 
-      <h2 className="mb-3 mt-8 text-base font-medium">Subida gradual del envío por Resend</h2>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="p-5">
-          <p className="text-xs font-medium text-ink-muted">Estado</p>
-          <p className="mt-2">
-            {!enabled ? <Badge tone="neutral">Desactivado</Badge> : finished ? <Badge tone="success">Terminado</Badge> : <Badge tone="brand">En marcha</Badge>}
-          </p>
-          <p className="mt-3 text-sm text-ink-muted">
-            {!enabled
-              ? "El volumen no está limitado por el calentamiento."
-              : finished
-                ? "El dominio ya ha pasado por todos los escalones."
-                : `Escalón ${level + 1} de ${RAMP_STEPS.length}.`}{" "}
-            Se activa y desactiva en{" "}
-            <Link href="/ajustes" className="text-brand hover:underline">
-              Ajustes
-            </Link>
-            .
-          </p>
-        </Card>
-        <Card className="p-5">
-          <p className="text-xs font-medium text-ink-muted">Tope de hoy por calentamiento</p>
-          <p className="mt-1 text-2xl font-medium tabular-nums">{enabled && !finished ? formatNumber(limit) : "Sin tope"}</p>
-          <p className="mt-3 text-sm text-ink-muted">
-            Con el límite diario ({formatNumber(daily)}) y el mensual, hoy pueden salir {formatNumber(ceiling)} correos.
-          </p>
-        </Card>
-        <Card className="p-5">
-          <p className="text-xs font-medium text-ink-muted">Enviados hoy</p>
-          <p className="mt-1 text-2xl font-medium tabular-nums">{formatNumber(sentToday)}</p>
-          {enabled && !finished ? (
-            <div className="mt-4">
-              <ProgressBar value={sentToday} max={limit} label="Enviados hoy sobre el tope" />
-              <p className="mt-2 text-xs text-ink-faint">
-                El escalón sube mañana si hoy salen al menos {formatNumber(Math.ceil(limit / 2))}.
-              </p>
-            </div>
-          ) : null}
-        </Card>
-      </div>
+      <h2 className="mb-1 mt-8 text-base font-medium">Subida gradual del envío por Resend</h2>
+      <p className="mb-3 text-sm text-ink-muted">
+        Cada dominio lleva su propia subida: lo que envía uno no gasta el tope de otro.{" "}
+        {enabled ? "Se activa y desactiva en" : "Ahora está desactivada, así que el volumen no está limitado. Se activa en"}{" "}
+        <Link href="/ajustes" className="text-brand hover:underline">
+          Ajustes
+        </Link>
+        . El plan de Resend sí es común: hoy deja salir {formatNumber(Math.max(0, limits.plan - limits.planUsed))} correos más entre todos.
+      </p>
+      {domains.length === 0 ? (
+        <Card className="p-5 text-sm text-ink-muted">Todavía no hay ningún remitente que envíe por Resend.</Card>
+      ) : (
+        <div className="space-y-4">
+          {domains.map(({ domain, limit, finished, level, sentToday }) => (
+            <Card key={domain}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+                <p className="break-all font-medium">{domain}</p>
+                {!enabled ? <Badge tone="neutral">Desactivado</Badge> : finished ? <Badge tone="success">Terminado</Badge> : <Badge tone="brand">Escalón {level + 1} de {RAMP_STEPS.length}</Badge>}
+              </div>
+              <div className="grid gap-5 p-5 sm:grid-cols-2">
+                <div>
+                  <p className="text-xs font-medium text-ink-muted">Tope de hoy</p>
+                  <p className="mt-1 text-2xl font-medium tabular-nums">{enabled && !finished ? formatNumber(limit) : "Sin tope"}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-ink-muted">Enviados hoy</p>
+                  <p className="mt-1 text-2xl font-medium tabular-nums">{formatNumber(sentToday)}</p>
+                  {enabled && !finished ? (
+                    <div className="mt-3">
+                      <ProgressBar value={sentToday} max={limit} label={`Enviados hoy desde ${domain} sobre su tope`} />
+                      <p className="mt-2 text-xs text-ink-faint">
+                        El escalón sube mañana si hoy salen al menos {formatNumber(Math.ceil(limit / 2))}.
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              {enabled && !finished ? (
+                <ol className="grid grid-cols-2 gap-2 px-5 pb-5 sm:grid-cols-5">
+                  {RAMP_STEPS.map((step, index) => {
+                    const done = index < level;
+                    const current = index === level;
+                    return (
+                      <li
+                        key={step}
+                        className={`rounded-xl border p-3 ${current ? "border-brand-soft bg-brand-tint" : done ? "border-success-line bg-success-soft" : "border-line"}`}
+                      >
+                        <p className="text-xs text-ink-muted">Día {index + 1}</p>
+                        <p className={`text-base font-medium tabular-nums ${current ? "text-brand" : done ? "text-success" : "text-ink"}`}>{formatNumber(step)}</p>
+                        <p className="text-xs text-ink-faint">{current ? "Hoy" : done ? "Superado" : "Pendiente"}</p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : null}
+            </Card>
+          ))}
+        </div>
+      )}
+      <p className="mt-3 text-xs text-ink-faint">Cada día de envío real sube un escalón. Tras 30 días sin enviar desde un dominio, ese dominio vuelve a empezar.</p>
 
       <Card className="mt-4">
-        <CardHeader title="Escalones" description="Cada día de envío real sube uno. Tras 30 días sin enviar se vuelve a empezar." />
-        <ol className="grid grid-cols-2 gap-2 p-5 sm:grid-cols-5">
-          {RAMP_STEPS.map((step, index) => {
-            const done = finished || index < level;
-            const current = enabled && !finished && index === level;
-            return (
-              <li
-                key={step}
-                className={`rounded-xl border p-3 ${current ? "border-brand-soft bg-brand-tint" : done ? "border-success-line bg-success-soft" : "border-line"}`}
-              >
-                <p className="text-xs text-ink-muted">Día {index + 1}</p>
-                <p className={`text-base font-medium tabular-nums ${current ? "text-brand" : done ? "text-success" : "text-ink"}`}>{formatNumber(step)}</p>
-                <p className="text-xs text-ink-faint">{current ? "Hoy" : done ? "Superado" : "Pendiente"}</p>
-              </li>
-            );
-          })}
-        </ol>
-      </Card>
-
-      <Card className="mt-4">
-        <CardHeader title={`Enviado por Resend en los últimos ${DAYS} días`} />
+        <CardHeader title={`Enviado por Resend en los últimos ${DAYS} días, entre todos los dominios`} />
         <div className="flex h-40 items-end gap-1.5 p-5" role="img" aria-label="Correos enviados por día">
           {recent.map((entry) => (
             <div key={entry.day} className="flex h-full flex-1 flex-col justify-end" title={`${entry.day}: ${formatNumber(entry.sent)}`}>
