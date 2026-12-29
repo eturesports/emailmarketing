@@ -218,7 +218,7 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
   return (
     <>
       {/* Barra superior en móvil */}
-      <div className="safe-top sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
+      <div className="safe-top glass-bar sticky top-0 z-30 flex items-center justify-between border-b border-line px-4 py-3 lg:hidden">
         <Wordmark />
         <button
           type="button"
@@ -238,10 +238,10 @@ export function Sidebar({ user, quota }: { user: SidebarUser; quota: { sent: num
           <button
             type="button"
             aria-label="Cerrar menú"
-            className="absolute inset-0 bg-ink/40"
+            className="drawer-backdrop absolute inset-0 bg-ink/40"
             onClick={() => setOpen(false)}
           />
-          <aside className="safe-top absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto overscroll-contain border-r border-line bg-surface pb-[env(safe-area-inset-bottom)] [&>nav]:flex-none [&>nav]:overflow-visible">
+          <aside className="menu-panel safe-top absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto overscroll-contain border-r border-line bg-surface pb-[env(safe-area-inset-bottom)] [&>nav]:flex-none [&>nav]:overflow-visible">
             <div className="px-4 pb-4">
               <Wordmark />
             </div>

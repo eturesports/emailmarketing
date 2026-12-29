@@ -486,3 +486,92 @@ html {
     font-size: 16px;
   }
 }
+
+/*
+ * Ventanas: en el teléfono suben como una hoja desde abajo; en el ordenador
+ * aparecen creciendo un poco. Se van por el mismo camino por el que llegaron.
+ */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes menu-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+.modal-scrim {
+  animation: backdrop-in 240ms ease-out both;
+}
+.modal-scrim.is-closing {
+  animation: backdrop-out 180ms ease-in both;
+}
+.modal-panel {
+  animation: sheet-in 380ms var(--ease-standard) both;
+  will-change: transform;
+}
+.modal-panel.is-closing {
+  animation: sheet-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@media (min-width: 640px) {
+  .modal-panel {
+    animation: dialog-in 220ms var(--ease-out-quart) both;
+  }
+  .modal-panel.is-closing {
+    animation: dialog-out 160ms ease-in both;
+  }
+}
+.menu-panel {
+  animation: menu-in 320ms var(--ease-standard) both;
+}
+
+/* La barra de arriba en el teléfono: el contenido pasa por debajo, desenfocado. */
+.glass-bar {
+  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* La respuesta al pulsar es inmediata; la vuelta, suave. */
+button:active {
+  transition-duration: 100ms;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-bar {
+    background: var(--color-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  .glass-bar {
+    background: var(--color-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--color-ink);
+  }
+}
