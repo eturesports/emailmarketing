@@ -1,0 +1,30 @@
+/**
+ * Las marcas con las que se escribe. Cada remitente lleva una, y de ella salen
+ * el nombre que firma el pie del correo y el aspecto de la página de baja.
+ */
+export const BRANDS = {
+  ETURE: { label: "Eture Sports", color: "#9f1b20", logo: "/isotipo.svg", logoWide: true },
+  ERST: { label: "European Recruiting Soccer Tour", color: "#2903a6", logo: "/brands/erst.svg", logoWide: false },
+} as const;
+
+export type BrandKey = keyof typeof BRANDS;
+
+export const BRAND_KEYS = Object.keys(BRANDS) as BrandKey[];
+
+export function brandKey(value: string | null | undefined): BrandKey {
+  return value && value in BRANDS ? (value as BrandKey) : "ETURE";
+}
+
+/** La marca que le toca a una dirección nueva, por su dominio. */
+export function brandForEmail(email: string): BrandKey {
+  return /europeanrecruiting/i.test(email) ? "ERST" : "ETURE";
+}
+
+/**
+ * El nombre que cierra el correo. Eture usa el de los ajustes (se puede
+ * cambiar en Cuenta); las demás marcas, el suyo. La dirección postal es la misma.
+ */
+export function brandIdentity<T extends { company: string; address: string }>(identity: T, brand: string | null | undefined): T {
+  const key = brandKey(brand);
+  return key === "ETURE" ? identity : { ...identity, company: BRANDS[key].label };
+}

@@ -1,4 +1,5 @@
 import type { Campaign, Prisma, SendBatch } from "@prisma/client";
+import { brandIdentity } from "./brand";
 import { prisma } from "./db";
 import { CONTACT_STATUS, EVENT_TYPE, RECIPIENT_STATUS } from "./constants";
 import { sheetDataFor } from "./sheet-source";
@@ -227,7 +228,7 @@ export async function processResendCampaign(
         message.trackingId,
         fromName,
         message.step,
-        { trackingBase, identity, threaded: false, sheetData: sheetData.get(message.contact.email), signature: sender.signatureHtml },
+        { trackingBase, identity: brandIdentity(identity, sender.brand), threaded: false, sheetData: sheetData.get(message.contact.email), signature: sender.signatureHtml },
       );
 
       items.push({

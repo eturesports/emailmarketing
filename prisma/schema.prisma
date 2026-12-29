@@ -74,6 +74,8 @@ model Sender {
   fromEmail String  @unique
   fromName  String?
   replyTo   String?
+  /// ETURE | ERST (ver lib/brand.ts): el pie del correo y la página de baja.
+  brand String @default("ETURE")
   /// Firma que se añade sola al final de cada correo que sale de este remitente.
   signatureHtml String?
 

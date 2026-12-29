@@ -1,5 +1,6 @@
 "use client";
 
+import { BRANDS, BRAND_KEYS, brandKey } from "@/lib/brand";
 import { RichEditor } from "./rich-editor";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -15,6 +16,7 @@ export type SenderView = {
   fromName: string | null;
   replyTo: string | null;
   signatureHtml: string | null;
+  brand: string;
   transport: Transport;
   transportLabel: string;
   userEmail: string | null;
@@ -457,6 +459,7 @@ function EditPanel({
   const [fromName, setFromName] = useState(sender.fromName ?? "");
   const [replyTo, setReplyTo] = useState(sender.replyTo ?? "");
   const [signature, setSignature] = useState(sender.signatureHtml ?? "");
+  const [brand, setBrand] = useState(brandKey(sender.brand));
   const [dailyQuota, setDailyQuota] = useState(sender.dailyQuota);
   const [rate, setRate] = useState(sender.sendRatePerHour);
   const [smtpPassword, setSmtpPassword] = useState("");
@@ -534,6 +537,22 @@ function EditPanel({
         ) : null}
       </div>
 
+      <div className="sm:max-w-md">
+        <label className="label" htmlFor={`brand-${sender.id}`}>
+          Marca
+        </label>
+        <Select id={`brand-${sender.id}`} value={brand} onChange={(event) => setBrand(brandKey(event.target.value))}>
+          {BRAND_KEYS.map((key) => (
+            <option key={key} value={key}>
+              {BRANDS[key].label}
+            </option>
+          ))}
+        </Select>
+        <p className="mt-1 text-xs text-ink-faint">
+          Con qué nombre se cierra el correo y cómo se ve la página de baja de quien lo recibe: logo, color y nombre de esta marca.
+        </p>
+      </div>
+
       <div>
         <p className="label">Firma</p>
         <div className="overflow-hidden rounded-xl border border-line [&_.mail-body]:min-h-28!">
@@ -554,6 +573,7 @@ function EditPanel({
               label,
               fromName: fromName || null,
               replyTo: replyTo || null,
+              brand,
               signatureHtml: signature.replace(/<[^>]*>|&nbsp;|\s/g, "") ? signature : null,
               dailyQuota,
               sendRatePerHour: rate,

@@ -1,4 +1,5 @@
 import type { Campaign, Contact, Prisma, Sender, SequenceStep, User } from "@prisma/client";
+import { brandIdentity } from "./brand";
 import { sheetDataFor } from "./sheet-source";
 import { viewWhere } from "./contact-filter";
 import { prisma } from "./db";
@@ -492,7 +493,7 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
       const replyTo = sender.replyTo || campaign.replyTo || null;
       const rendered = renderForContact(campaign, contact, message.trackingId, fromName, message.step, {
         trackingBase,
-        identity,
+        identity: brandIdentity(identity, sender.brand),
         threaded: true,
         sheetData: sheetData.get(contact.email),
         signature: sender.signatureHtml,
@@ -754,7 +755,7 @@ export async function sendTestEmail(
     trackOpens: false,
     trackClicks: false,
     includeUnsubscribe: campaign.includeUnsubscribe || transportOf(sender) === TRANSPORT.RESEND,
-    identity,
+    identity: brandIdentity(identity, sender.brand),
     language: contact.language,
     previewText: step ? null : renderTemplate(campaign.previewText ?? "", mergeContext),
     base,

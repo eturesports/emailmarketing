@@ -5,7 +5,7 @@ import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByTok
 import { CONTACT_STATUS } from "@/lib/constants";
 import { getMailIdentity } from "@/lib/settings";
 import { isSpanish } from "@/lib/tracking";
-import { Logo } from "@/components/logo";
+import { BRANDS, brandIdentity, brandKey } from "@/lib/brand";
 import { IconCheck } from "@/components/icons";
 
 export const metadata: Metadata = {
@@ -63,7 +63,21 @@ export default async function UnsubscribePage({
 
   const isUnsubscribed =
     contact?.status === CONTACT_STATUS.UNSUBSCRIBED || contact?.status === CONTACT_STATUS.COMPLAINED;
-  const { company } = await getMailIdentity();
+  // La marca es la del remitente por el que le llegó el correo.
+  const sent =
+    contact && campaignId
+      ? await prisma.recipient.findUnique({
+          where: { campaignId_contactId_stepKey: { campaignId, contactId: contact.id, stepKey: "initial" } },
+          select: { sender: { select: { brand: true } } },
+        })
+      : null;
+  const campaign =
+    campaignId && !sent?.sender
+      ? await prisma.campaign.findUnique({ where: { id: campaignId }, select: { sender: { select: { brand: true } } } })
+      : null;
+  const brand = BRANDS[brandKey(sent?.sender?.brand ?? campaign?.sender.brand)];
+  const { company } = brandIdentity(await getMailIdentity(), sent?.sender?.brand ?? campaign?.sender.brand);
+  const solid = { backgroundColor: brand.color };
   const spanish = isSpanish(contact?.language);
   const t = spanish ? ES : EN;
 
@@ -71,13 +85,14 @@ export default async function UnsubscribePage({
     <main lang={spanish ? "es" : "en"} className="flex min-h-dvh items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
         <div className="mb-6 flex justify-center">
-          <Logo size={40} />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={brand.logo} alt={brand.label} height={44} width={brand.logoWide ? 62 : 44} className={brand.logoWide ? "" : "rounded-xl"} />
         </div>
 
         <div className="card p-8 text-center">
           {!contact ? (
             <>
-              <h1 className="text-lg">{t.invalidTitle}</h1>
+              <h1 className="text-lg" style={{ color: brand.color }}>{t.invalidTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">{t.invalidText}</p>
             </>
           ) : isUnsubscribed ? (
@@ -85,14 +100,14 @@ export default async function UnsubscribePage({
               <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-success-soft">
                 <IconCheck size={24} className="text-success" />
               </div>
-              <h1 className="text-lg">{t.doneTitle}</h1>
+              <h1 className="text-lg" style={{ color: brand.color }}>{t.doneTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">
                 <strong className="text-ink">{contact.email}</strong> {t.doneText(company)}
               </p>
 
               {contact.status === CONTACT_STATUS.UNSUBSCRIBED ? (
                 <form action={resubscribe} className="mt-6">
-                  <button type="submit" className="text-sm text-ink-faint underline hover:text-brand">
+                  <button type="submit" className="text-sm text-ink-faint underline hover:text-ink">
                     {t.undo}
                   </button>
                 </form>
@@ -100,7 +115,7 @@ export default async function UnsubscribePage({
             </>
           ) : choice.active.length > 0 ? (
             <>
-              <h1 className="text-lg">{t.askTitle}</h1>
+              <h1 className="text-lg" style={{ color: brand.color }}>{t.askTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">
                 {t.chooseText} <strong className="text-ink">{contact.email}</strong>
               </p>
@@ -108,7 +123,8 @@ export default async function UnsubscribePage({
               <form action={leaveLists} className="mt-6">
                 <button
                   type="submit"
-                  className="min-h-11 w-full rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-strong"
+                  style={solid}
+                  className="min-h-11 w-full rounded-lg px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
                 >
                   {names.length > 0 && names.length === choice.active.length ? t.leaveNamed(names.join(", ")) : t.leaveThese}
                 </button>
@@ -127,7 +143,7 @@ export default async function UnsubscribePage({
               <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-success-soft">
                 <IconCheck size={24} className="text-success" />
               </div>
-              <h1 className="text-lg">{t.listDoneTitle}</h1>
+              <h1 className="text-lg" style={{ color: brand.color }}>{t.listDoneTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">
                 <strong className="text-ink">{contact.email}</strong> {t.listDoneText(company)}
               </p>
@@ -141,14 +157,14 @@ export default async function UnsubscribePage({
                 </button>
               </form>
               <form action={rejoinLists} className="mt-4">
-                <button type="submit" className="text-sm text-ink-faint underline hover:text-brand">
+                <button type="submit" className="text-sm text-ink-faint underline hover:text-ink">
                   {t.listUndo}
                 </button>
               </form>
             </>
           ) : (
             <>
-              <h1 className="text-lg">{t.askTitle}</h1>
+              <h1 className="text-lg" style={{ color: brand.color }}>{t.askTitle}</h1>
               <p className="mt-2 text-sm text-ink-muted">
                 {t.askText(company)} <strong className="text-ink">{contact.email}</strong>.
               </p>
@@ -156,7 +172,8 @@ export default async function UnsubscribePage({
               <form action={unsubscribe} className="mt-6">
                 <button
                   type="submit"
-                  className="h-11 w-full rounded-lg bg-brand text-sm font-medium text-white transition-colors hover:bg-brand-strong"
+                  style={solid}
+                  className="h-11 w-full rounded-lg text-sm font-medium text-white transition-opacity hover:opacity-90"
                 >
                   {t.confirm}
                 </button>

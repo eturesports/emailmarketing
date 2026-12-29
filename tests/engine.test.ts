@@ -423,3 +423,12 @@ test("la firma del remitente se añade sola al final, antes del pie de baja", as
   assert.equal(withSignature("<html><body><p>a</p></body></html>", " <b>x</b> "), "<html><body><p>a</p><br><div><b>x</b></div></body></html>");
   assert.equal(withSignature("<p>a</p>", "  "), "<p>a</p>");
 });
+
+test("el pie del correo lleva el nombre de la marca del remitente", async () => {
+  const { campaign, sender } = await createCampaign(1);
+  await prisma.sender.update({ where: { id: sender.id }, data: { brand: "ERST" } });
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  assert.ok(resend.calls[0].emails[0].html.includes("European Recruiting Soccer Tour"));
+});

@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { brandForEmail } from "@/lib/brand";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
@@ -42,6 +43,7 @@ export async function GET() {
         fromName: sender.fromName,
         replyTo: sender.replyTo,
         signatureHtml: sender.signatureHtml,
+        brand: sender.brand,
         transport,
         transportLabel: TRANSPORT_LIMITS[transport]?.label ?? transport,
         userEmail: sender.user?.email ?? null,
@@ -108,6 +110,7 @@ export async function POST(request: NextRequest) {
         fromEmail,
         fromName: data.fromName ?? null,
         replyTo: data.replyTo ?? null,
+        brand: brandForEmail(fromEmail),
         transport: data.transport,
         // Gmail y el relay necesitan una cuenta de Google que autorice; Resend
         // no, porque la clave es de la organización.

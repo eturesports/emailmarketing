@@ -38,6 +38,7 @@ export default async function SendersPage() {
       fromName: sender.fromName,
       replyTo: sender.replyTo,
       signatureHtml: sender.signatureHtml,
+      brand: sender.brand,
       transport,
       transportLabel: TRANSPORT_LIMITS[transport]?.label ?? transport,
       userEmail: sender.user?.email ?? null,
