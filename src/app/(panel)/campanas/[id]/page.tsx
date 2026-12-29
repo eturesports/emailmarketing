@@ -170,6 +170,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
         email: entry.sender.fromEmail,
         name: entry.sender.label,
         isResend: transport === TRANSPORT.RESEND,
+        quotaKey: entry.quotaKey,
         transportLabel: TRANSPORT_LIMITS[transport]?.label ?? transport,
         used: entry.used,
         limit: entry.limit,

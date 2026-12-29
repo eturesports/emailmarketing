@@ -48,6 +48,8 @@ export type SenderOption = {
   name: string | null;
   transportLabel: string;
   isResend: boolean;
+  /** Las cuentas con la misma clave comparten tope (todo lo que sale por Resend, por ejemplo). */
+  quotaKey: string;
   used: number;
   limit: number;
   remaining: number;
@@ -145,8 +147,25 @@ export function CampaignEditor({
     return senders.filter((sender) => sender.email === senderEmail);
   }, [senders, campaign.senderIds, senderEmail]);
 
-  const poolRemaining = activePool.reduce((total, sender) => total + sender.remaining, 0);
-  const poolLimit = activePool.reduce((total, sender) => total + (sender.ready ? sender.limit : 0), 0);
+  // Un tope compartido cuenta una sola vez, y entero: no se reparte con las
+  // cuentas que esta campaña no usa.
+  const pool = useMemo(() => {
+    const byKey = new Map<string, { used: number; limit: number }>();
+    for (const sender of activePool) {
+      if (!sender.ready) continue;
+      const seen = byKey.get(sender.quotaKey);
+      byKey.set(sender.quotaKey, { used: sender.used, limit: seen ? Math.min(seen.limit, sender.limit) : sender.limit });
+    }
+    let limit = 0;
+    let remaining = 0;
+    for (const entry of byKey.values()) {
+      limit += entry.limit;
+      remaining += Math.max(0, entry.limit - entry.used);
+    }
+    return { limit, remaining };
+  }, [activePool]);
+  const poolRemaining = pool.remaining;
+  const poolLimit = pool.limit;
   const usesResend = activePool.some((sender) => sender.isResend);
   const mixed = usesResend && activePool.some((sender) => !sender.isResend);
   const notReady = activePool.filter((sender) => !sender.ready);
@@ -399,7 +418,7 @@ export function CampaignEditor({
                                 </span>
                                 <span className={`block text-xs ${sender.ready ? "text-ink-faint" : "text-warning"}`}>
                                   {sender.ready
-                                    ? `${sender.transportLabel} · ${formatNumber(sender.remaining)} de ${formatNumber(sender.limit)} disponibles en 24 h`
+                                    ? `${sender.transportLabel} · ${formatNumber(sender.ready ? Math.max(0, sender.limit - sender.used) : 0)} de ${formatNumber(sender.limit)} disponibles en 24 h`
                                     : (sender.reason ?? "No puede enviar ahora mismo")}
                                 </span>
                               </span>

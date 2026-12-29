@@ -51,7 +51,7 @@ export default async function SendersPage() {
       quotaKey: entry.quotaKey,
       used: entry.used,
       limit: entry.limit,
-      remaining: readiness.ready ? entry.remaining : 0,
+      remaining: readiness.ready ? Math.max(0, entry.limit - entry.used) : 0,
       ready: readiness.ready,
       reason: readiness.reason ?? null,
     };
