@@ -1,6 +1,6 @@
 "use client";
 
-import { DEVICE_OPTIONS, EmailPreview, ViewTabs, type PreviewDevice } from "./email-preview";
+import { DEVICE_OPTIONS, EmailPreview, ViewTabs, type EmailPreviewHandle, type PreviewDevice } from "./email-preview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escapeHtml, isDesignedHtml, safeHtml, safeLink } from "@/lib/html-safe";
 import { Modal } from "./modal";
@@ -70,6 +70,7 @@ export function RichEditor({
   const [picking, setPicking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const preview = useRef<EmailPreviewHandle>(null);
   /** Último HTML que salió de la caja: si `value` coincide, no se repinta. */
   const emitted = useRef<string | null>(null);
   /** Dónde estaba el cursor: los desplegables se lo llevan al abrirse. */
@@ -129,6 +130,11 @@ export function RichEditor({
   function insert(html: string, text: string) {
     if (mode === "visual") {
       run("insertHTML", html);
+      return;
+    }
+    // Viendo el correo con su diseño, va donde está el cursor dentro del correo.
+    if (htmlView !== "code") {
+      preview.current?.insert(html);
       return;
     }
     const textarea = area.current;
@@ -344,7 +350,7 @@ export function RichEditor({
             />
             {showing === "code" ? null : <span className="text-xs text-ink-faint">Pulsa sobre un texto del correo para cambiarlo. El diseño se toca en «Código».</span>}
           </div>
-          {showing === "code" ? null : <EmailPreview html={value} device={showing} heightClass="h-[560px]" onChange={onChange} />}
+          {showing === "code" ? null : <EmailPreview ref={preview} html={value} device={showing} heightClass="h-[560px]" onChange={onChange} />}
           <textarea
             ref={area}
             value={value}

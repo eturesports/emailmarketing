@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 /** Dónde se mira el correo: en un ordenador o en un teléfono. */
 export type PreviewDevice = "desktop" | "mobile";
@@ -68,12 +68,20 @@ function serialize(doc: Document, original: string): string {
  * Con `onChange` se puede escribir sobre el correo: los textos se cambian ahí
  * mismo y el HTML se actualiza conservando el diseño.
  */
+/** Lo que el editor puede pedirle a la vista con diseño. */
+export type EmailPreviewHandle = {
+  /** Pone un trozo de HTML donde está el cursor dentro del correo. */
+  insert: (html: string) => void;
+};
+
 export function EmailPreview({
   html,
   device,
   heightClass = "h-[60dvh]",
   onChange,
+  ref,
 }: {
+  ref?: Ref<EmailPreviewHandle>;
   html: string;
   device: PreviewDevice;
   heightClass?: string;
@@ -91,16 +99,46 @@ export function EmailPreview({
     if (html !== emitted.current) setShown(previewDocument(html));
   }, [html, onChange]);
 
+  // Dónde estaba el cursor dentro del correo: pulsar un botón del editor se lo lleva.
+  const caret = useRef<Range | null>(null);
+
+  function emit(doc: Document) {
+    const next = serialize(doc, latest.current.html);
+    emitted.current = next;
+    latest.current.onChange?.(next);
+  }
+
   function makeEditable() {
     const doc = frame.current?.contentDocument;
+    caret.current = null;
     if (!doc || !latest.current.onChange) return;
     doc.designMode = "on";
-    doc.addEventListener("input", () => {
-      const next = serialize(doc, latest.current.html);
-      emitted.current = next;
-      latest.current.onChange?.(next);
+    doc.addEventListener("input", () => emit(doc));
+    doc.addEventListener("selectionchange", () => {
+      const selection = doc.getSelection();
+      if (selection && selection.rangeCount > 0) caret.current = selection.getRangeAt(0).cloneRange();
     });
   }
+
+  useImperativeHandle(ref, () => ({
+    insert(fragment: string) {
+      const doc = frame.current?.contentDocument;
+      const selection = doc?.getSelection();
+      if (!doc || !selection || !latest.current.onChange) return;
+      frame.current?.contentWindow?.focus();
+      selection.removeAllRanges();
+      if (caret.current && doc.contains(caret.current.startContainer)) {
+        selection.addRange(caret.current);
+      } else {
+        // Sin cursor conocido, al final del correo.
+        selection.selectAllChildren(doc.body);
+        selection.collapseToEnd();
+      }
+      doc.execCommand("insertHTML", false, fragment);
+      if (selection.rangeCount > 0) caret.current = selection.getRangeAt(0).cloneRange();
+      emit(doc);
+    },
+  }));
 
   const mobile = device === "mobile";
   // La misma estructura en las dos vistas: al cambiar de una a otra el iframe
