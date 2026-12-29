@@ -460,3 +460,24 @@ test("duplicar una campaña copia contenido, listas y seguimientos, y nada de lo
   assert.equal(copy.scheduledAt, null);
   assert.ok(original.sentCount > 0);
 });
+
+test("fuera de horario no sale nada; al abrir el horario, la siguiente pasada envía y borra el aviso", async () => {
+  const { campaign } = await createCampaign(2);
+  const { allDayAutopilot } = await import("../src/lib/autopilot");
+  const closed = { ...allDayAutopilot(), days: allDayAutopilot().days.map((day) => ({ ...day, on: false })) };
+  // Solo abre un día que no es hoy (en la zona de la campaña).
+  const today = (new Date(new Date().toLocaleString("en-US", { timeZone: closed.timezone })).getDay() + 6) % 7;
+  closed.days[(today + 3) % 7].on = true;
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { autopilot: closed } });
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  assert.equal(resend.calls.length, 0);
+  assert.match((await prisma.campaign.findUniqueOrThrow({ where: { id: campaign.id } })).lastError ?? "", /Fuera del horario/);
+
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { autopilot: allDayAutopilot() } });
+  await processCampaign(campaign.id);
+  const after = await prisma.campaign.findUniqueOrThrow({ where: { id: campaign.id } });
+  assert.equal(after.sentCount, 2);
+  assert.equal(after.lastError, null);
+});

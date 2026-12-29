@@ -6,9 +6,11 @@ import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { CAMPAIGN_STATUS } from "@/lib/constants";
-import { buildQueue } from "@/lib/sender";
+import { buildQueue, processCampaign } from "@/lib/sender";
 
 export const dynamic = "force-dynamic";
+// Cambiar el horario de una campaña en marcha da una pasada de envío.
+export const maxDuration = 60;
 
 const schema = z.object({
   name: z.string().min(1).max(160).optional(),
@@ -110,6 +112,21 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       where: { id },
       data: { ...rest, ...(autopilot === undefined ? {} : { autopilot: autopilot ?? Prisma.DbNull }) },
     });
+
+    // Con la campaña en marcha, un horario nuevo se aplica al momento: se da una
+    // pasada ya, que envía si ahora toca o deja anotado hasta cuándo espera. Sin
+    // ella, el aviso del horario anterior seguiría a la vista hasta la siguiente.
+    const scheduleChanged = fields.autopilot !== undefined || fields.businessHoursOnly !== undefined || fields.sendRatePerHour !== undefined;
+    if (scheduleChanged && updated.status === CAMPAIGN_STATUS.SENDING) {
+      try {
+        await processCampaign(id);
+      } catch (error) {
+        // El horario ya está guardado; la siguiente pasada lo recoge.
+        console.error("[campaña] pasada tras cambiar el horario:", error);
+      }
+      return { campaign: await prisma.campaign.findUniqueOrThrow({ where: { id } }) };
+    }
+
     return { campaign: updated };
   });
 }
