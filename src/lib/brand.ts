@@ -1,10 +1,14 @@
 /**
  * Las marcas con las que se escribe. Cada remitente lleva una, y de ella salen
  * el nombre que firma el pie del correo y el aspecto de la página de baja.
+ *
+ * `host` es el dominio propio de la marca: por él pasan sus enlaces y en él se
+ * abre su página de baja, en cuanto apunta a esta aplicación (ver
+ * `getTrackingBaseUrl`).
  */
 export const BRANDS = {
-  ETURE: { label: "Eture Sports", color: "#9f1b20", logo: "/isotipo.svg", logoWide: true },
-  ERST: { label: "European Recruiting Soccer Tour", color: "#2903a6", logo: "/brands/erst.svg", logoWide: false },
+  ETURE: { label: "Eture Sports", color: "#9f1b20", logo: "/isotipo.svg", logoWide: true, host: null },
+  ERST: { label: "European Recruiting Soccer Tour", color: "#2903a6", logo: "/brands/erst.svg", logoWide: false, host: "email.europeanrecruiting.com" },
 } as const;
 
 export type BrandKey = keyof typeof BRANDS;

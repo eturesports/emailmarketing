@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function SendersPage() {
   const user = await requireUser();
   const trackingHost = new URL(await getTrackingBaseUrl()).host;
+  const erstHost = new URL(await getTrackingBaseUrl("ERST")).host;
 
   const [senders, accounts, resendConfigured] = await Promise.all([
     prisma.sender.findMany({
@@ -90,6 +91,10 @@ export default async function SendersPage() {
               Los enlaces de vuestras campañas pasan por <strong className="text-ink">{trackingHost}</strong>, un dominio vuestro. Así los
               filtros de correo ven vuestro nombre y no el de una herramienta compartida con otros remitentes. Se puede cambiar por otro
               dominio propio en Cuenta.
+            </p>
+            <p>
+              Los de los remitentes con la marca European Recruiting pasan por <strong className="text-ink">{erstHost}</strong>
+              {erstHost === trackingHost ? ", hasta que su dominio propio esté conectado." : ", su dominio propio, y ahí se abre también su página de baja."}
             </p>
             <p>Qué aperturas se cuentan (todas, o sin las de programas automáticos) se decide en Cuenta.</p>
             <LinkButton href="/ajustes" variant="secondary">

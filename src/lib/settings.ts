@@ -2,6 +2,8 @@ import { prisma } from "./db";
 import { encrypt, tryDecrypt } from "./crypto";
 import { RESEND_DEFAULT_DAILY_LIMIT, RESEND_DEFAULT_MONTHLY_LIMIT, SETTING_KEYS } from "./constants";
 import { env } from "./env";
+import { BRANDS, brandKey } from "./brand";
+import { verifyTrackingDomain } from "./tracking-domain";
 import { parseTrackingMode, type TrackingMode } from "./tracking-filter";
 
 /**
@@ -141,10 +143,38 @@ export async function getTrackingVerifiedAt(): Promise<Date | null> {
  * configurado dejaría enlaces rotos en correos ya enviados, que es peor que no
  * tener dominio propio. Mientras no lo esté, se sigue usando APP_URL.
  */
-export async function getTrackingBaseUrl(): Promise<string> {
+export async function getTrackingBaseUrl(brand?: string | null): Promise<string> {
+  const key = brandKey(brand);
+  const host = BRANDS[key].host;
+  if (host && (await brandHostReady(key, host))) return `https://${host}`;
+
   const [domain, verifiedAt] = await Promise.all([getTrackingDomain(), getTrackingVerifiedAt()]);
   if (!domain || !verifiedAt) return env.appUrl;
   return `https://${domain}`;
+}
+
+/** Cada cuánto se vuelve a mirar si el dominio de una marca ya apunta aquí. */
+const BRAND_HOST_RETRY_MS = 10 * 60_000;
+
+/**
+ * Si el dominio de una marca ya sirve esta aplicación. Se comprueba solo, sin
+ * que nadie lo configure: en cuanto responde bien se da por bueno y no se
+ * vuelve a mirar; mientras no, los enlaces siguen saliendo del dominio general.
+ */
+export async function brandHostReady(brand: string, host: string): Promise<boolean> {
+  if (await readRaw(`tracking.brand.${brand}.verifiedAt`)) return true;
+
+  const appHost = new URL(env.appUrl).hostname;
+  // En local y en las pruebas no hay dominio que comprobar.
+  if (appHost === "localhost" || appHost === "127.0.0.1") return false;
+
+  const triedAt = Date.parse((await readRaw(`tracking.brand.${brand}.triedAt`)) ?? "");
+  if (Number.isFinite(triedAt) && Date.now() - triedAt < BRAND_HOST_RETRY_MS) return false;
+  await write(`tracking.brand.${brand}.triedAt`, new Date().toISOString());
+
+  const result = await verifyTrackingDomain(host, new URL(env.appUrl).host).catch(() => ({ ok: false }));
+  if (result.ok) await write(`tracking.brand.${brand}.verifiedAt`, new Date().toISOString());
+  return result.ok;
 }
 
 export type TrackingConfig = {

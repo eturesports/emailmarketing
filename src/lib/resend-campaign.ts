@@ -134,7 +134,12 @@ export async function processResendCampaign(
 
   if (options.closed) return finish({ kind: "stop", stopped: "window", message: options.closed });
 
-  const [trackingBase, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
+  const identity = await getMailIdentity();
+  const bases = new Map<string, string>();
+  const baseFor = async (brand: string) => {
+    if (!bases.has(brand)) bases.set(brand, await getTrackingBaseUrl(brand));
+    return bases.get(brand)!;
+  };
   if (!identity.address) {
     return finish({
       kind: "stop",
@@ -220,6 +225,8 @@ export async function processResendCampaign(
       picked.slot.remaining -= 1;
 
       const { sender } = picked.slot;
+      // Los enlaces y la página de baja salen del dominio de la marca del remitente.
+      const trackingBase = await baseFor(sender.brand);
       const fromName = sender.fromName || campaign.fromName || sender.label;
       const rendered = renderForContact(
         // Por Resend la baja no es opcional, diga lo que diga la campaña.

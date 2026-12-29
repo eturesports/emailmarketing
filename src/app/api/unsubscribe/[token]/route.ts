@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { unsubscribeByToken } from "@/lib/unsubscribe";
-import { absoluteUrl } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -27,5 +26,6 @@ export async function GET(request: NextRequest, { params }: Params) {
   const campaignId = request.nextUrl.searchParams.get("c");
   const suffix = campaignId ? `?c=${encodeURIComponent(campaignId)}` : "";
 
-  return NextResponse.redirect(absoluteUrl(`/baja/${token}${suffix}`));
+  // En el mismo dominio por el que llegó: el de una marca conserva su dirección.
+  return NextResponse.redirect(new URL(`/baja/${token}${suffix}`, request.nextUrl.origin));
 }

@@ -446,7 +446,11 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
 
   // La base de los enlaces se resuelve una vez por lote, no por correo: es una
   // consulta a los ajustes y no cambia a mitad de pasada.
-  const trackingBase = await getTrackingBaseUrl();
+  const bases = new Map<string, string>();
+  const baseFor = async (brand: string) => {
+    if (!bases.has(brand)) bases.set(brand, await getTrackingBaseUrl(brand));
+    return bases.get(brand)!;
+  };
   const sheetData = await sheetDataFor(campaignId, pending.map((message) => message.contact.email));
 
   let sent = 0;
@@ -489,6 +493,8 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
         }
       }
 
+      // Los enlaces y la página de baja salen del dominio de la marca del remitente.
+      const trackingBase = await baseFor(sender.brand);
       const fromName = sender.fromName || campaign.fromName || sender.label;
       const replyTo = sender.replyTo || campaign.replyTo || null;
       const rendered = renderForContact(campaign, contact, message.trackingId, fromName, message.step, {
@@ -745,7 +751,7 @@ export async function sendTestEmail(
   // Ni píxel ni enlaces reescritos: una prueba no debe contaminar las
   // estadísticas. El pie sí va, para verlo como llegará, pero con un token que no
   // existe: si llevara el de un contacto real, pulsar «baja» lo daría de baja.
-  const [base, identity] = await Promise.all([getTrackingBaseUrl(), getMailIdentity()]);
+  const [base, identity] = await Promise.all([getTrackingBaseUrl(sender.brand), getMailIdentity()]);
   const html = prepareHtmlForSend({
     html: renderTemplate(withSignature(step ? step.html : campaign.html, campaign.includeSignature ? sender.signatureHtml : null), mergeContext, { escape: true }),
     trackingId: "",
