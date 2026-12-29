@@ -47,6 +47,11 @@ export function AutopilotEditor({
   const patchDay = (index: number, change: Partial<Autopilot["days"][number]>) =>
     patch({ days: autopilot.days.map((day, position) => (position === index ? { ...day, ...change } : day)) });
 
+  // El horario que se copia es el del primer día marcado.
+  const sourceIndex = autopilot.days.findIndex((day) => day.on);
+  const source = sourceIndex >= 0 ? autopilot.days[sourceIndex] : null;
+  const allSame = source !== null && autopilot.days.every((day) => day.from === source.from && day.to === source.to);
+
   const problem = autopilotProblem(autopilot);
   // El resumen usa los destinatarios reales o, si aún no hay, un ejemplo de 100.
   const sample = recipients > 0 ? recipients : 100;
@@ -107,6 +112,18 @@ export function AutopilotEditor({
             );
           })}
         </div>
+        {source ? (
+          <button
+            type="button"
+            disabled={allSame}
+            className="tap mt-2 text-left text-sm text-brand hover:underline disabled:text-ink-faint disabled:no-underline"
+            onClick={() => patch({ days: autopilot.days.map((day) => ({ ...day, from: source.from, to: source.to })) })}
+          >
+            {allSame
+              ? "Todos los días tienen el mismo horario"
+              : `Copiar el horario del ${AUTOPILOT_DAYS[sourceIndex].toLowerCase()} (${hourLabel(source.from)} a ${hourLabel(source.to)}) a todos los días`}
+          </button>
+        ) : null}
         <select
           aria-label="Zona horaria"
           className="tap mt-3 h-10 w-full rounded-xl border-0 bg-surface-3 px-3 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand"
