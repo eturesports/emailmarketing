@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const updateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   description: z.string().max(500).nullable().optional(),
+  publicName: z.string().max(80).nullable().optional(),
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)

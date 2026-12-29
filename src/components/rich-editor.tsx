@@ -342,9 +342,9 @@ export function RichEditor({
               onChange={setHtmlView}
               options={[{ value: "code", label: "Código" }, ...DEVICE_OPTIONS]}
             />
-            {showing === "code" ? null : <span className="text-xs text-ink-faint">Así se ve el diseño. Para cambiarlo, vuelve a «Código».</span>}
+            {showing === "code" ? null : <span className="text-xs text-ink-faint">Pulsa sobre un texto del correo para cambiarlo. El diseño se toca en «Código».</span>}
           </div>
-          {showing === "code" ? null : <EmailPreview html={value} device={showing} heightClass="h-[560px]" />}
+          {showing === "code" ? null : <EmailPreview html={value} device={showing} heightClass="h-[560px]" onChange={onChange} />}
           <textarea
             ref={area}
             value={value}

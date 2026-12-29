@@ -165,6 +165,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
       ? await prisma.listMembership.count({
           where: {
             listId: sheetList.id,
+            optedOutAt: null,
             contact: { status: CONTACT_STATUS.SUBSCRIBED, verification: { not: VERIFICATION.INVALID }, ...CONSENT_FILTER },
           },
         })

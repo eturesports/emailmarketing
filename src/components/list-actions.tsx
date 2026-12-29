@@ -13,6 +13,8 @@ export type ListSummary = {
   id: string;
   name: string;
   description: string | null;
+  /** Nombre que ve el destinatario en la página de baja. */
+  publicName?: string | null;
   color: string;
   contactCount: number;
   campaignCount: number;
@@ -53,6 +55,7 @@ export function ListActions({
   const [mode, setMode] = useState<"edit" | "delete" | null>(null);
   const [name, setName] = useState(list.name);
   const [description, setDescription] = useState(list.description ?? "");
+  const [publicName, setPublicName] = useState(list.publicName ?? "");
   const [color, setColor] = useState(list.color);
   const [withContacts, setWithContacts] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,6 +64,7 @@ export function ListActions({
   function open(next: "edit" | "delete") {
     setName(list.name);
     setDescription(list.description ?? "");
+    setPublicName(list.publicName ?? "");
     setColor(list.color);
     setWithContacts(false);
     setError(null);
@@ -73,7 +77,7 @@ export function ListActions({
     const response = await fetch(`/api/lists/${list.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), description: description.trim() || null, color }),
+      body: JSON.stringify({ name: name.trim(), description: description.trim() || null, publicName: publicName.trim() || null, color }),
     }).catch(() => null);
     setBusy(false);
     if (!response?.ok) {
@@ -144,6 +148,22 @@ export function ListActions({
                 Descripción
               </label>
               <Textarea id={`list-desc-${list.id}`} rows={2} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />
+            </div>
+            <div>
+              <label className="label" htmlFor={`list-public-${list.id}`}>
+                Nombre en la página de baja
+              </label>
+              <Input
+                id={`list-public-${list.id}`}
+                value={publicName}
+                maxLength={80}
+                placeholder="Showcase news"
+                onChange={(event) => setPublicName(event.target.value)}
+              />
+              <p className="mt-1 text-xs text-ink-faint">
+                Lo ve quien recibe el correo al darse de baja de esta lista. Si lo dejas vacío, se le dice «estos correos» y el nombre de la lista
+                no se enseña.
+              </p>
             </div>
             <div>
               <span className="label">Color</span>

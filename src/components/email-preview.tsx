@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+
 /** Dónde se mira el correo: en un ordenador o en un teléfono. */
 export type PreviewDevice = "desktop" | "mobile";
 
@@ -48,30 +50,75 @@ export const DEVICE_OPTIONS: { value: PreviewDevice; label: string }[] = [
   { value: "mobile", label: "Teléfono" },
 ];
 
+/** El HTML del correo tal como queda tras escribir sobre él en la vista con diseño. */
+function serialize(doc: Document, original: string): string {
+  // Un correo que no era una página entera se guarda sin la envoltura de la vista previa.
+  if (!/<html[\s>]/i.test(original)) return doc.body.innerHTML;
+  const doctype = original.match(/^\s*<!doctype[^>]*>/i)?.[0].trim();
+  return `${doctype ? `${doctype}\n` : ""}${doc.documentElement.outerHTML}`;
+}
+
 /**
  * El correo pintado con su diseño, al ancho de un ordenador o de un teléfono.
  *
  * Va en un iframe con sandbox: no ejecuta scripts ni hereda los estilos del
  * panel, y su ancho es el de la pantalla que imita, así que las reglas del
  * correo para pantallas pequeñas se aplican de verdad.
+ *
+ * Con `onChange` se puede escribir sobre el correo: los textos se cambian ahí
+ * mismo y el HTML se actualiza conservando el diseño.
  */
-export function EmailPreview({ html, device, heightClass = "h-[60dvh]" }: { html: string; device: PreviewDevice; heightClass?: string }) {
-  const frame = (
-    <iframe title={device === "mobile" ? "Vista previa en teléfono" : "Vista previa en ordenador"} sandbox="" srcDoc={previewDocument(html)} className="block size-full border-0 bg-white" />
-  );
+export function EmailPreview({
+  html,
+  device,
+  heightClass = "h-[60dvh]",
+  onChange,
+}: {
+  html: string;
+  device: PreviewDevice;
+  heightClass?: string;
+  onChange?: (html: string) => void;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  // Lo último que salió de esta vista: si el HTML que llega es ese mismo, el
+  // iframe no se repinta y el cursor se queda donde estaba.
+  const emitted = useRef<string | null>(null);
+  const latest = useRef({ html, onChange });
+  const [shown, setShown] = useState(() => previewDocument(html));
 
-  if (device === "mobile") {
-    return (
-      <div className={`flex justify-center overflow-hidden bg-surface-2 py-4 ${heightClass}`}>
-        <div className="h-full w-[390px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-[2rem] border-[6px] border-ink bg-white">{frame}</div>
-      </div>
-    );
+  useEffect(() => {
+    latest.current = { html, onChange };
+    if (html !== emitted.current) setShown(previewDocument(html));
+  }, [html, onChange]);
+
+  function makeEditable() {
+    const doc = frame.current?.contentDocument;
+    if (!doc || !latest.current.onChange) return;
+    doc.designMode = "on";
+    doc.addEventListener("input", () => {
+      const next = serialize(doc, latest.current.html);
+      emitted.current = next;
+      latest.current.onChange?.(next);
+    });
   }
-  // En una pantalla estrecha el correo conserva el ancho de un ordenador y se
-  // desplaza de lado: si se encogiese, se vería como en un teléfono.
+
+  const mobile = device === "mobile";
+  // La misma estructura en las dos vistas: al cambiar de una a otra el iframe
+  // solo cambia de ancho, no se vuelve a cargar.
   return (
-    <div className={`overflow-x-auto overflow-y-hidden bg-white ${heightClass}`}>
-      <div className="h-full min-w-[680px]">{frame}</div>
+    <div className={`${heightClass} ${mobile ? "flex justify-center overflow-hidden bg-surface-2 py-4" : "overflow-x-auto overflow-y-hidden bg-white"}`}>
+      <div className={mobile ? "h-full w-[390px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-[2rem] border-[6px] border-ink bg-white" : "h-full min-w-[680px]"}>
+        <iframe
+          ref={frame}
+          title={mobile ? "Vista previa en teléfono" : "Vista previa en ordenador"}
+          // Sin permiso para scripts: el correo no ejecuta nada. El mismo origen
+          // solo se concede cuando se edita, para poder leer lo que se escribe.
+          sandbox={onChange ? "allow-same-origin" : ""}
+          srcDoc={shown}
+          onLoad={makeEditable}
+          className="block size-full border-0 bg-white"
+        />
+      </div>
     </div>
   );
 }

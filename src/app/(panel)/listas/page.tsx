@@ -31,6 +31,7 @@ export default async function ListsPage() {
           id: list.id,
           name: list.name,
           description: list.description,
+          publicName: list.publicName,
           color: list.color,
           contactCount: list._count.memberships,
           campaignCount: list._count.campaignLists,

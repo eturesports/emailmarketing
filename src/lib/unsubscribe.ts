@@ -78,3 +78,78 @@ export async function resubscribeByToken(token: string): Promise<UnsubscribeOutc
 
   return { ok: true, alreadyUnsubscribed: false, email: contact.email };
 }
+
+// --- Baja de las listas de una campaña ---------------------------------------
+
+export type ListChoice = {
+  /** Listas de la campaña en las que está y de las que no se ha dado de baja. */
+  active: { id: string; publicName: string | null }[];
+  /** Cuántas listas de la campaña ha dejado ya. */
+  optedOut: number;
+};
+
+/**
+ * Qué puede dejar un contacto sin darse de baja de todo: las listas por las
+ * que le llegó esa campaña. Sin campaña, o si le llegó por un segmento, no hay
+ * nada que ofrecer y la baja es la general.
+ */
+export async function listChoiceFor(contactId: string, campaignId?: string | null): Promise<ListChoice> {
+  if (!campaignId) return { active: [], optedOut: 0 };
+  const memberships = await prisma.listMembership.findMany({
+    where: { contactId, list: { OR: [{ campaignLists: { some: { campaignId } } }, { sheetCampaignId: campaignId }] } },
+    select: { optedOutAt: true, list: { select: { id: true, publicName: true } } },
+  });
+  return {
+    active: memberships.filter((entry) => !entry.optedOutAt).map((entry) => entry.list),
+    optedOut: memberships.filter((entry) => entry.optedOutAt).length,
+  };
+}
+
+/** Da de baja al contacto de las listas de esa campaña; sigue recibiendo lo demás. */
+export async function unsubscribeFromLists(token: string, campaignId: string): Promise<UnsubscribeOutcome> {
+  const contact = await prisma.contact.findUnique({ where: { unsubscribeToken: token } });
+  if (!contact) return { ok: false, alreadyUnsubscribed: false };
+
+  const { active } = await listChoiceFor(contact.id, campaignId);
+  if (active.length === 0) return { ok: true, alreadyUnsubscribed: true, email: contact.email };
+
+  await prisma.listMembership.updateMany({
+    where: { contactId: contact.id, listId: { in: active.map((list) => list.id) }, optedOutAt: null },
+    data: { optedOutAt: new Date() },
+  });
+
+  const recipient = await prisma.recipient.findUnique({
+    where: { campaignId_contactId_stepKey: { campaignId, contactId: contact.id, stepKey: "initial" } },
+  });
+  if (recipient) {
+    // Los seguimientos de esta campaña que no han salido ya no salen.
+    await prisma.recipient.updateMany({
+      where: { rootId: recipient.id, status: "PENDING" },
+      data: { status: "SKIPPED", error: "El contacto se dio de baja de la lista antes del seguimiento." },
+    });
+    if (!recipient.unsubscribedAt) {
+      await prisma.recipient.update({ where: { id: recipient.id }, data: { unsubscribedAt: new Date() } });
+      await prisma.campaign.update({ where: { id: campaignId }, data: { unsubCount: { increment: 1 } } });
+    }
+  }
+  await prisma.event.create({
+    data: { type: EVENT_TYPE.UNSUBSCRIBE, contactId: contact.id, campaignId: recipient ? campaignId : null, recipientId: recipient?.id ?? null },
+  });
+
+  return { ok: true, alreadyUnsubscribed: false, email: contact.email };
+}
+
+/** Deshace la baja de las listas de esa campaña. */
+export async function resubscribeToLists(token: string, campaignId: string): Promise<UnsubscribeOutcome> {
+  const contact = await prisma.contact.findUnique({ where: { unsubscribeToken: token } });
+  if (!contact) return { ok: false, alreadyUnsubscribed: false };
+  await prisma.listMembership.updateMany({
+    where: {
+      contactId: contact.id,
+      optedOutAt: { not: null },
+      list: { OR: [{ campaignLists: { some: { campaignId } } }, { sheetCampaignId: campaignId }] },
+    },
+    data: { optedOutAt: null },
+  });
+  return { ok: true, alreadyUnsubscribed: false, email: contact.email };
+}

@@ -249,6 +249,8 @@ model ContactList {
   name        String  @unique
   description String?
   color       String  @default("#22d3ee")
+  /// Cómo se llama la lista en la página de baja, de cara al destinatario.
+  publicName  String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -277,6 +279,9 @@ model ListMembership {
   listId    String
   contactId String
   addedAt   DateTime @default(now())
+  /// Cuándo pidió dejar de recibir los correos de esta lista. Sigue en ella,
+  /// para que la baja se recuerde, pero las campañas no le escriben por ella.
+  optedOutAt DateTime?
 
   list    ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
   contact Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)

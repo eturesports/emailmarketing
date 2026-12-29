@@ -86,13 +86,14 @@ export async function buildQueue(campaignId: string): Promise<BuildQueueResult> 
   });
   if (!campaign) throw new Error("La campaña no existe.");
 
+  // Quien pidió la baja de una lista no cuenta como miembro de ella.
   // Los destinatarios son quienes están en alguna de las listas o cumplen los
   // filtros de alguna de las vistas (segmentos) en este momento. Sin listas ni
   // vistas no es nadie: un OR vacío no casa con ningún contacto.
   const inLists: Prisma.ContactWhereInput = {
     OR: [
       ...(campaign.lists.length > 0
-        ? [{ memberships: { some: { listId: { in: campaign.lists.map((entry) => entry.listId) } } } }]
+        ? [{ memberships: { some: { listId: { in: campaign.lists.map((entry) => entry.listId) }, optedOutAt: null } } }]
         : []),
       ...campaign.views.map((entry) => viewWhere(entry.view.query)),
     ],

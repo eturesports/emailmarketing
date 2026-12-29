@@ -13,7 +13,7 @@ import { buildQueue, processCampaign } from "../src/lib/sender";
 import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
 import { syncCompanies } from "../src/lib/company";
-import { resubscribeByToken, unsubscribeByToken } from "../src/lib/unsubscribe";
+import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByToken, unsubscribeFromLists } from "../src/lib/unsubscribe";
 
 beforeEach(reset);
 after(() => prisma.$disconnect());
@@ -413,4 +413,32 @@ test("tipo de contacto: coach con su universidad y su rol, player y parent", asy
   const coach = await prisma.contact.findUniqueOrThrow({ where: { email: "c1@x.test" } });
   assert.deepEqual([coach.team, coach.league], ["Women's Soccer", "NCAA D1"]);
   assert.equal(renderTemplate("{{team}} ({{league}})", buildMergeContext(coach)), "Women's Soccer (NCAA D1)");
+});
+
+test("baja de una lista: deja de recibir por ella, no por las demás, y se puede deshacer", async () => {
+  const { campaign, list } = await createCampaign(2);
+  const [first, second] = await prisma.contact.findMany({ where: { memberships: { some: { listId: list.id } } }, orderBy: { email: "asc" } });
+
+  assert.equal((await listChoiceFor(first.id, campaign.id)).active.length, 1);
+  assert.equal((await listChoiceFor(first.id, null)).active.length, 0);
+  assert.equal((await unsubscribeFromLists(first.unsubscribeToken, campaign.id)).ok, true);
+
+  // Sigue suscrito en general, pero esta campaña ya no le escribe.
+  assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: first.id } })).status, "SUBSCRIBED");
+  assert.deepEqual(await listChoiceFor(first.id, campaign.id), { active: [], optedOut: 1 });
+  await buildQueue(campaign.id);
+  const queued = await prisma.recipient.findMany({ where: { campaignId: campaign.id }, select: { contactId: true } });
+  assert.deepEqual(queued.map((row) => row.contactId), [second.id]);
+
+  // Por otra lista sí le llega.
+  const other = await prisma.contactList.create({ data: { name: "Otra lista de la baja" } });
+  await prisma.listMembership.create({ data: { listId: other.id, contactId: first.id } });
+  await prisma.campaignList.create({ data: { campaignId: campaign.id, listId: other.id } });
+  await buildQueue(campaign.id);
+  assert.equal(await prisma.recipient.count({ where: { campaignId: campaign.id } }), 2);
+
+  // Deshacer la baja de las listas de la campaña.
+  await prisma.campaignList.delete({ where: { campaignId_listId: { campaignId: campaign.id, listId: other.id } } });
+  await resubscribeToLists(first.unsubscribeToken, campaign.id);
+  assert.equal((await listChoiceFor(first.id, campaign.id)).optedOut, 0);
 });

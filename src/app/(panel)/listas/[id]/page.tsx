@@ -37,7 +37,7 @@ export default async function ListDetailPage({
       take: PAGE_SIZE,
     }),
     prisma.listMembership.count({ where: { listId: id } }),
-    prisma.listMembership.count({ where: { listId: id, contact: { status: CONTACT_STATUS.SUBSCRIBED } } }),
+    prisma.listMembership.count({ where: { listId: id, optedOutAt: null, contact: { status: CONTACT_STATUS.SUBSCRIBED } } }),
     prisma.campaignList.findMany({
       where: { listId: id },
       include: { campaign: { select: { id: true, name: true, status: true, sentCount: true } } },
@@ -72,7 +72,7 @@ export default async function ListDetailPage({
             <ListActions
               canDeleteContacts={isAdmin(user)}
               afterDelete="/listas"
-              list={{ id: list.id, name: list.name, description: list.description, color: list.color, contactCount: total, campaignCount: campaigns.length }}
+              list={{ id: list.id, name: list.name, description: list.description, publicName: list.publicName, color: list.color, contactCount: total, campaignCount: campaigns.length }}
             />
           </>
         }
@@ -128,7 +128,7 @@ export default async function ListDetailPage({
                 </tr>
               </thead>
               <tbody>
-                {memberships.map(({ contact, addedAt }) => {
+                {memberships.map(({ contact, addedAt, optedOutAt }) => {
                   const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ");
                   return (
                     <tr key={contact.id} className="transition-colors hover:bg-surface-2">
@@ -144,9 +144,13 @@ export default async function ListDetailPage({
                       </Td>
                       <Td className="text-sm text-ink-muted">{contact.company ?? "—"}</Td>
                       <Td>
-                        <Badge tone={contact.status === CONTACT_STATUS.SUBSCRIBED ? "success" : "neutral"}>
-                          {CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status}
-                        </Badge>
+                        {optedOutAt && contact.status === CONTACT_STATUS.SUBSCRIBED ? (
+                          <Badge tone="warning">Baja de esta lista</Badge>
+                        ) : (
+                          <Badge tone={contact.status === CONTACT_STATUS.SUBSCRIBED ? "success" : "neutral"}>
+                            {CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status}
+                          </Badge>
+                        )}
                       </Td>
                       <Td className="text-xs text-ink-faint">{formatDate(addedAt)}</Td>
                     </tr>

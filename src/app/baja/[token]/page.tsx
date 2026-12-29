@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { resubscribeByToken, unsubscribeByToken } from "@/lib/unsubscribe";
+import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByToken, unsubscribeFromLists } from "@/lib/unsubscribe";
 import { CONTACT_STATUS } from "@/lib/constants";
 import { getMailIdentity } from "@/lib/settings";
 import { isSpanish } from "@/lib/tracking";
@@ -30,7 +30,7 @@ export default async function UnsubscribePage({
 
   const contact = await prisma.contact.findUnique({
     where: { unsubscribeToken: token },
-    select: { email: true, status: true, language: true },
+    select: { id: true, email: true, status: true, language: true },
   });
 
   async function unsubscribe() {
@@ -44,6 +44,22 @@ export default async function UnsubscribePage({
     await resubscribeByToken(token);
     revalidatePath(`/baja/${token}`);
   }
+
+  async function leaveLists() {
+    "use server";
+    if (campaignId) await unsubscribeFromLists(token, campaignId);
+    revalidatePath(`/baja/${token}`);
+  }
+
+  async function rejoinLists() {
+    "use server";
+    if (campaignId) await resubscribeToLists(token, campaignId);
+    revalidatePath(`/baja/${token}`);
+  }
+
+  // Las listas por las que le llegó este correo: puede dejar solo esas.
+  const choice = contact ? await listChoiceFor(contact.id, campaignId) : { active: [], optedOut: 0 };
+  const names = choice.active.map((list) => list.publicName).filter((name): name is string => Boolean(name));
 
   const isUnsubscribed =
     contact?.status === CONTACT_STATUS.UNSUBSCRIBED || contact?.status === CONTACT_STATUS.COMPLAINED;
@@ -82,6 +98,54 @@ export default async function UnsubscribePage({
                 </form>
               ) : null}
             </>
+          ) : choice.active.length > 0 ? (
+            <>
+              <h1 className="text-lg">{t.askTitle}</h1>
+              <p className="mt-2 text-sm text-ink-muted">
+                {t.chooseText} <strong className="text-ink">{contact.email}</strong>
+              </p>
+
+              <form action={leaveLists} className="mt-6">
+                <button
+                  type="submit"
+                  className="min-h-11 w-full rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-strong"
+                >
+                  {names.length > 0 && names.length === choice.active.length ? t.leaveNamed(names.join(", ")) : t.leaveThese}
+                </button>
+              </form>
+              <form action={unsubscribe} className="mt-3">
+                <button
+                  type="submit"
+                  className="min-h-11 w-full rounded-lg border border-line px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-surface-2"
+                >
+                  {t.leaveAll(company)}
+                </button>
+              </form>
+            </>
+          ) : choice.optedOut > 0 ? (
+            <>
+              <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-success-soft">
+                <IconCheck size={24} className="text-success" />
+              </div>
+              <h1 className="text-lg">{t.listDoneTitle}</h1>
+              <p className="mt-2 text-sm text-ink-muted">
+                <strong className="text-ink">{contact.email}</strong> {t.listDoneText(company)}
+              </p>
+
+              <form action={unsubscribe} className="mt-6">
+                <button
+                  type="submit"
+                  className="min-h-11 w-full rounded-lg border border-line px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-surface-2"
+                >
+                  {t.leaveAll(company)}
+                </button>
+              </form>
+              <form action={rejoinLists} className="mt-4">
+                <button type="submit" className="text-sm text-ink-faint underline hover:text-brand">
+                  {t.listUndo}
+                </button>
+              </form>
+            </>
           ) : (
             <>
               <h1 className="text-lg">{t.askTitle}</h1>
@@ -116,6 +180,13 @@ const EN = {
   askTitle: "Unsubscribe?",
   askText: (company: string) => `You will stop receiving emails from ${company} at`,
   confirm: "Unsubscribe",
+  chooseText: "Choose what to stop receiving at",
+  leaveThese: "Stop these emails only",
+  leaveNamed: (names: string) => `Unsubscribe from ${names}`,
+  leaveAll: (company: string) => `Unsubscribe from all ${company} emails`,
+  listDoneTitle: "Done",
+  listDoneText: (company: string) => `will not receive these emails any more. Other emails from ${company} may still arrive.`,
+  listUndo: "That was a mistake, keep sending them",
 };
 
 const ES: typeof EN = {
@@ -127,4 +198,11 @@ const ES: typeof EN = {
   askTitle: "¿Cancelar la suscripción?",
   askText: (company: string) => `Dejarás de recibir los correos de ${company} en`,
   confirm: "Confirmar baja",
+  chooseText: "Elige qué dejar de recibir en",
+  leaveThese: "Dejar de recibir solo estos correos",
+  leaveNamed: (names: string) => `Darme de baja de ${names}`,
+  leaveAll: (company: string) => `Darme de baja de todos los correos de ${company}`,
+  listDoneTitle: "Hecho",
+  listDoneText: (company: string) => `ya no recibirá estos correos. Otros correos de ${company} pueden seguir llegando.`,
+  listUndo: "Ha sido un error, seguir recibiéndolos",
 };
