@@ -1,12 +1,13 @@
 /**
  * Preguntar a Kickbox si un buzón existe, justo antes de escribirle.
  *
- * Se hace por lotes y al enviar, no con la lista entera: cada comprobación
- * cuesta un crédito y una dirección que hoy existe puede no existir en un mes.
- * El resultado se guarda en el contacto para no pagarlo dos veces.
+ * Se hace al enviar cada lote o, si alguien lo pide, con una lista entera. Cada
+ * comprobación cuesta un crédito: el resultado se guarda en el contacto y vale
+ * 90 días, así que no se paga dos veces.
  */
-import type { Contact } from "@prisma/client";
-import { MAILBOX, RECIPIENT_STATUS, VERIFICATION, type Mailbox } from "./constants";
+import type { Contact, Prisma } from "@prisma/client";
+import { CONSENT_FILTER } from "./consent";
+import { CONTACT_STATUS, MAILBOX, RECIPIENT_STATUS, VERIFICATION, type Mailbox } from "./constants";
 import { prisma } from "./db";
 import { getKickboxApiKey } from "./settings";
 
@@ -95,13 +96,22 @@ export async function holdUncheckedMailboxes(messages: Queued[]): Promise<boolea
   const apiKey = await getKickboxApiKey();
   if (!apiKey) throw new MailboxServiceError("Falta la clave de Kickbox para comprobar los buzones. Añádela en Ajustes y reanuda la campaña.", true);
 
-  const queue = [...unchecked];
+  await inParallel(unchecked, async ({ id, contact }) => {
+    const { mailbox, reason } = await checkAndSave(contact, apiKey);
+    if (mailbox !== MAILBOX.EXISTS) await hold(id, reason);
+  });
+  return true;
+}
+
+/** Al primer fallo no se empieza ninguna más. */
+async function inParallel<T>(items: T[], run: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
   let failure: unknown = null;
   await Promise.all(
     Array.from({ length: CONCURRENCY }, async () => {
       for (let next = queue.shift(); next && !failure; next = queue.shift()) {
         try {
-          await checkOne(next, apiKey);
+          await run(next);
         } catch (error) {
           failure ??= error;
         }
@@ -109,11 +119,10 @@ export async function holdUncheckedMailboxes(messages: Queued[]): Promise<boolea
     }),
   );
   if (failure) throw failure;
-  return true;
 }
 
 /** Cada resultado se guarda en cuanto llega: un fallo posterior no pierde lo ya pagado. */
-async function checkOne({ id, contact }: Queued, apiKey: string): Promise<void> {
+async function checkAndSave(contact: Pick<Contact, "id" | "email">, apiKey: string): Promise<{ mailbox: Mailbox; reason: string | null }> {
   const { mailbox, reason } = await checkMailbox(contact.email, apiKey);
   await prisma.contact.update({
     where: { id: contact.id },
@@ -129,7 +138,49 @@ async function checkOne({ id, contact }: Queued, apiKey: string): Promise<void> 
           }),
     },
   });
-  if (mailbox !== MAILBOX.EXISTS) await hold(id, reason);
+  return { mailbox, reason };
+}
+
+const staleBefore = () => new Date(Date.now() - FRESH_MS);
+
+/** Miembros de una lista según el resultado de su buzón; `UNCHECKED`, los que falta por comprobar. */
+export function mailboxMemberWhere(listId: string, result: Mailbox | "UNCHECKED"): Prisma.ListMembershipWhereInput {
+  if (result !== "UNCHECKED") return { listId, contact: { mailboxResult: result, mailboxCheckedAt: { gte: staleBefore() } } };
+  return {
+    listId,
+    // Sólo quien puede recibir correos: no se gasta un crédito en una baja o un rebote.
+    optedOutAt: null,
+    contact: {
+      status: CONTACT_STATUS.SUBSCRIBED,
+      verification: { not: VERIFICATION.INVALID },
+      ...CONSENT_FILTER,
+      OR: [{ mailboxResult: null }, { mailboxCheckedAt: { lt: staleBefore() } }],
+    },
+  };
+}
+
+export type MailboxSummary = { exists: number; missing: number; doubtful: number; unchecked: number };
+
+export async function listMailboxSummary(listId: string): Promise<MailboxSummary> {
+  const [exists, missing, doubtful, unchecked] = await Promise.all(
+    ([MAILBOX.EXISTS, MAILBOX.MISSING, MAILBOX.DOUBTFUL, "UNCHECKED"] as const).map((result) =>
+      prisma.listMembership.count({ where: mailboxMemberWhere(listId, result) }),
+    ),
+  );
+  return { exists, missing, doubtful, unchecked };
+}
+
+/** Comprueba una tanda de los que faltan en la lista. */
+export async function checkListMailboxes(listId: string): Promise<void> {
+  const apiKey = await getKickboxApiKey();
+  if (!apiKey) throw new MailboxServiceError("Falta la clave de Kickbox. Un administrador puede añadirla en Ajustes.", true);
+  const members = await prisma.listMembership.findMany({
+    where: mailboxMemberWhere(listId, "UNCHECKED"),
+    select: { contact: { select: { id: true, email: true } } },
+    orderBy: { contactId: "asc" },
+    take: MAILBOX_CHECKS_PER_ROUND,
+  });
+  await inParallel(members, async ({ contact }) => void (await checkAndSave(contact, apiKey)));
 }
 
 async function hold(recipientId: string, reason: string | null): Promise<void> {

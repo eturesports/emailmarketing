@@ -11,6 +11,7 @@ import { hostInlineImages } from "../src/lib/mail-images";
 import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { setKickboxApiKey, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
+import { checkListMailboxes, listMailboxSummary } from "../src/lib/mailbox";
 import { withWorkerLock } from "../src/lib/lock";
 import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
@@ -688,4 +689,34 @@ test("comprobar buzones: si Kickbox falla no sale nada sin comprobar", async () 
     assert.equal(after.status, status);
     assert.match(after.lastError ?? "", message);
   }
+});
+
+test("comprobar una lista entera: sólo quien puede recibir, por tandas y sin repetir al enviar", async () => {
+  await setKickboxApiKey("clave");
+  const { campaign, contacts, list } = await createCampaign(40, byDay({ checkMailbox: true }));
+  const resend = fakeResend();
+  const missing = contacts[5].email;
+  const asked = fakeKickbox((email) => json(200, { success: true, result: email === missing ? "undeliverable" : "deliverable", reason: "rejected_email" }));
+
+  // Una baja general, una baja de la lista y un rebote no gastan crédito.
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { status: "UNSUBSCRIBED" } });
+  await prisma.contact.update({ where: { id: contacts[1].id }, data: { status: "BOUNCED" } });
+  await prisma.listMembership.updateMany({ where: { contactId: contacts[2].id }, data: { optedOutAt: new Date() } });
+  assert.deepEqual(await listMailboxSummary(list.id), { exists: 0, missing: 0, doubtful: 0, unchecked: 37 });
+
+  await checkListMailboxes(list.id);
+  assert.equal(asked.length, 30);
+  await checkListMailboxes(list.id);
+  await checkListMailboxes(list.id);
+  assert.equal(asked.length, 37);
+  assert.deepEqual(await listMailboxSummary(list.id), { exists: 36, missing: 1, doubtful: 0, unchecked: 0 });
+
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  assert.equal(asked.length, 37);
+  assert.equal(resend.delivered().length, 36);
+
+  // Pasados 90 días hay que volver a comprobar.
+  await prisma.contact.updateMany({ where: { id: contacts[9].id }, data: { mailboxCheckedAt: new Date(Date.now() - 91 * 24 * 3_600_000) } });
+  assert.equal((await listMailboxSummary(list.id)).unchecked, 1);
 });

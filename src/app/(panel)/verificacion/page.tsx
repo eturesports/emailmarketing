@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { VERIFICATION, VERIFICATION_LABELS, type Verification } from "@/lib/constants";
+import { MAILBOX, VERIFICATION, VERIFICATION_LABELS, type Verification } from "@/lib/constants";
 import { formatDateTime, formatNumber, truncate } from "@/lib/utils";
 import { Badge, Card, CardHeader, PageHeader, Table, Td, Th } from "@/components/ui";
 import { Donut, LinkTabs, Pager } from "@/components/charts";
@@ -150,6 +150,8 @@ export default async function VerificationPage({ searchParams }: { searchParams:
   }
 
 
+  const mailboxGroups = await prisma.contact.groupBy({ by: ["mailboxResult"], where: { mailboxResult: { not: null } }, _count: { _all: true } });
+  const mailboxCount = (result: string) => mailboxGroups.find((group) => group.mailboxResult === result)?._count._all ?? 0;
   const [months, groups, reasons, recent] = await Promise.all([
     prisma.$queryRaw<Array<{ month: string; total: bigint }>>`
       SELECT to_char("verifiedAt", 'YYYY-MM') AS month, count(*) AS total
@@ -220,6 +222,16 @@ export default async function VerificationPage({ searchParams }: { searchParams:
         </Card>
       </div>
 
+      {mailboxGroups.length > 0 ? (
+        <Card className="mt-4 p-5">
+          <p className="text-xs font-medium text-ink-muted">Buzones comprobados con Kickbox</p>
+          <p className="mt-1 text-sm">
+            {formatNumber(mailboxCount(MAILBOX.EXISTS))} existen, {formatNumber(mailboxCount(MAILBOX.MISSING))} no existen y{" "}
+            {formatNumber(mailboxCount(MAILBOX.DOUBTFUL))} son dudosos.
+          </p>
+        </Card>
+      ) : null}
+
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader title="Motivos más frecuentes" description="Por qué una dirección se marca como no válida o dudosa." />
@@ -245,9 +257,9 @@ export default async function VerificationPage({ searchParams }: { searchParams:
             <li>Que no sea un buzón genérico (info@, ventas@), más propenso a marcar como spam.</li>
           </ul>
           <p className="mt-3">
-            Las no válidas quedan fuera de los envíos automáticamente. No se pregunta al servidor si el buzón concreto existe: desde
-            esta plataforma no es posible hacerlo de forma fiable, y esos casos los recoge el aviso de rebote de Resend, que retira
-            al contacto solo.
+            Las no válidas quedan fuera de los envíos automáticamente. Para saber si un buzón concreto existe, abre
+            una <Link href="/listas" className="text-brand hover:underline">lista</Link> y pulsa «Comprobar buzones». Lo hace
+            Kickbox, un servicio externo de pago.
           </p>
         </Card>
       </div>

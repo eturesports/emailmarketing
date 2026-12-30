@@ -129,6 +129,12 @@ export const VERIFICATION = {
 /** Lo que dice el servicio externo sobre si el buzón existe. */
 export const MAILBOX = { EXISTS: "EXISTS", MISSING: "MISSING", DOUBTFUL: "DOUBTFUL" } as const;
 export type Mailbox = (typeof MAILBOX)[keyof typeof MAILBOX];
+export const MAILBOX_LABELS: Record<Mailbox | "UNCHECKED", string> = {
+  EXISTS: "Existen",
+  MISSING: "No existen",
+  DOUBTFUL: "Dudosos",
+  UNCHECKED: "Sin comprobar",
+};
 
 export type Verification = (typeof VERIFICATION)[keyof typeof VERIFICATION];
 

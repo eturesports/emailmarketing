@@ -9,7 +9,10 @@ import { Button, Card, CardHeader, EmptyState, Input, LinkButton, PageHeader } f
 import { AddToList } from "@/components/add-to-list";
 import { ListMembers } from "@/components/list-members";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
-import { CONTACT_STATUS } from "@/lib/constants";
+import { MailboxCheck } from "@/components/mailbox-check";
+import { CONTACT_STATUS, MAILBOX_LABELS } from "@/lib/constants";
+import { listMailboxSummary, mailboxMemberWhere } from "@/lib/mailbox";
+import { getKickboxApiKey } from "@/lib/settings";
 import { LIST_OPTED_OUT, LIST_STATES, listMemberWhere, listStateOf } from "@/lib/list-membership";
 import { formatDate, formatNumber } from "@/lib/utils";
 
@@ -25,7 +28,7 @@ export default async function ListDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string; q?: string; estado?: string }>;
+  searchParams: Promise<{ page?: string; q?: string; estado?: string; buzon?: string }>;
 }) {
   const user = await requireUser();
   const { id } = await params;
@@ -37,8 +40,11 @@ export default async function ListDetailPage({
   const search = ((await searchParams).q ?? "").trim();
   const wanted = (await searchParams).estado ?? "";
   const state = LIST_STATES.some((entry) => entry.key === wanted) ? wanted : "";
-  const memberWhere = listMemberWhere(id, search, state);
+  const wantedMailbox = (await searchParams).buzon ?? "";
+  const mailbox = wantedMailbox in MAILBOX_LABELS ? (wantedMailbox as keyof typeof MAILBOX_LABELS) : "";
+  const memberWhere = { AND: [listMemberWhere(id, search, state), ...(mailbox ? [mailboxMemberWhere(id, mailbox)] : [])] };
 
+  const [mailboxes, kickboxKey] = await Promise.all([listMailboxSummary(id), getKickboxApiKey()]);
   const [memberships, found, total, subscribed, campaigns, stateCounts] = await Promise.all([
     prisma.listMembership.findMany({
       where: memberWhere,
@@ -60,14 +66,15 @@ export default async function ListDetailPage({
   ]);
 
   const totalPages = Math.max(1, Math.ceil(found / PAGE_SIZE));
-  const hrefFor = (target: { page?: number; q?: string; estado?: string }) => {
+  const hrefFor = (target: { page?: number; q?: string; estado?: string; buzon?: string }) => {
     const query = new URLSearchParams();
     if (target.q) query.set("q", target.q);
     if (target.estado) query.set("estado", target.estado);
+    if (target.buzon) query.set("buzon", target.buzon);
     if (target.page && target.page > 1) query.set("page", String(target.page));
     return `/listas/${list.id}${query.size > 0 ? `?${query}` : ""}`;
   };
-  const pageHref = (target: number) => hrefFor({ page: target, q: search, estado: state });
+  const pageHref = (target: number) => hrefFor({ page: target, q: search, estado: state, buzon: mailbox });
   const stateLabel = LIST_STATES.find((entry) => entry.key === state)?.label;
   const states = [
     { key: "", label: "Todos", count: stateCounts.reduce((sum, count) => sum + count, 0) },
@@ -135,22 +142,38 @@ export default async function ListDetailPage({
 
       <AddToList listId={list.id} />
 
+      {total > 0 ? (
+        <MailboxCheck
+          listId={list.id}
+          connected={kickboxKey !== null}
+          summary={mailboxes}
+          current={mailbox}
+          hrefs={{
+            EXISTS: hrefFor({ buzon: "EXISTS" }),
+            MISSING: hrefFor({ buzon: "MISSING" }),
+            DOUBTFUL: hrefFor({ buzon: "DOUBTFUL" }),
+            UNCHECKED: hrefFor({ buzon: "UNCHECKED" }),
+          }}
+        />
+      ) : null}
+
       <Card>
         <CardHeader
           title="Contactos de la lista"
-          description={`${search ? `${formatNumber(found)} con «${search}». ` : ""}Página ${page} de ${totalPages}. Marca uno o varios para quitarlos de la lista.`}
+          description={`${mailbox ? `Buzones: ${MAILBOX_LABELS[mailbox].toLowerCase()} (${formatNumber(found)}). ` : ""}${search ? `${formatNumber(found)} con «${search}». ` : ""}Página ${page} de ${totalPages}. Marca uno o varios para quitarlos de la lista.`}
         />
         <form action={`/listas/${list.id}`} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3">
           <label htmlFor="list-search" className="sr-only">
             Buscar en la lista
           </label>
           {state ? <input type="hidden" name="estado" value={state} /> : null}
+          {mailbox ? <input type="hidden" name="buzon" value={mailbox} /> : null}
           <Input id="list-search" name="q" type="search" defaultValue={search} placeholder="Buscar por nombre, correo o universidad" className="min-w-0 flex-1" />
           <Button type="submit" variant="secondary">
             Buscar
           </Button>
           {search ? (
-            <Link href={hrefFor({ estado: state })} className="text-sm text-brand hover:underline">
+            <Link href={hrefFor({ estado: state, buzon: mailbox })} className="text-sm text-brand hover:underline">
               Quitar búsqueda
             </Link>
           ) : null}
@@ -174,7 +197,7 @@ export default async function ListDetailPage({
 
         {memberships.length === 0 && total > 0 ? (
           <p className="px-5 py-8 text-center text-sm text-ink-muted">
-            Nadie en esta lista{search ? ` coincide con «${search}»` : ""}{stateLabel ? ` ${search ? "y está" : "está"} como «${stateLabel}»` : ""}.
+            Nadie en esta lista{mailbox ? ` está en «${MAILBOX_LABELS[mailbox]}»${search || stateLabel ? " y" : ""}` : ""}{search ? ` coincide con «${search}»` : ""}{stateLabel ? ` ${search ? "y está" : "está"} como «${stateLabel}»` : ""}.
           </p>
         ) : memberships.length === 0 ? (
           <EmptyState
@@ -191,7 +214,7 @@ export default async function ListDetailPage({
           <>
             <ListMembers
               // Al cambiar de filtro o página se vacía la selección: nada marcado queda oculto.
-              key={`${state}|${search}|${page}`}
+              key={`${state}|${mailbox}|${search}|${page}`}
               listId={list.id}
               listName={list.name}
               members={memberships.map(({ contact, addedAt, optedOutAt }) => ({
