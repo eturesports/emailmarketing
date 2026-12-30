@@ -85,7 +85,8 @@ export function ContactsTable({
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState(filters.q);
-  const [bulkList, setBulkList] = useState("");
+  // Con la tabla filtrada por una lista, lo normal es querer actuar sobre esa.
+  const [bulkList, setBulkList] = useState(filters.listId);
   const [bulkKind, setBulkKind] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);

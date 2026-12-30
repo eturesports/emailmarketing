@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { ListActions } from "@/components/list-actions";
-import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, Table, Td, Th } from "@/components/ui";
+import { Button, Card, CardHeader, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
+import { ListMembers } from "@/components/list-members";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
 import { CONTACT_STATUS, CONTACT_STATUS_LABELS, type ContactStatus } from "@/lib/constants";
 import { formatDate, formatNumber } from "@/lib/utils";
@@ -19,7 +20,7 @@ export default async function ListDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; q?: string }>;
 }) {
   const user = await requireUser();
   const { id } = await params;
@@ -28,14 +29,32 @@ export default async function ListDetailPage({
   const list = await prisma.contactList.findUnique({ where: { id } });
   if (!list) notFound();
 
-  const [memberships, total, subscribed, campaigns] = await Promise.all([
+  const search = ((await searchParams).q ?? "").trim();
+  const memberWhere = {
+    listId: id,
+    ...(search
+      ? {
+          contact: {
+            OR: [
+              { email: { contains: search, mode: "insensitive" as const } },
+              { firstName: { contains: search, mode: "insensitive" as const } },
+              { lastName: { contains: search, mode: "insensitive" as const } },
+              { company: { contains: search, mode: "insensitive" as const } },
+            ],
+          },
+        }
+      : {}),
+  };
+
+  const [memberships, found, total, subscribed, campaigns] = await Promise.all([
     prisma.listMembership.findMany({
-      where: { listId: id },
+      where: memberWhere,
       include: { contact: true },
       orderBy: { addedAt: "desc" },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
+    prisma.listMembership.count({ where: memberWhere }),
     prisma.listMembership.count({ where: { listId: id } }),
     prisma.listMembership.count({ where: { listId: id, optedOutAt: null, contact: { status: CONTACT_STATUS.SUBSCRIBED } } }),
     prisma.campaignList.findMany({
@@ -45,7 +64,8 @@ export default async function ListDetailPage({
     }),
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(found / PAGE_SIZE));
+  const pageHref = (target: number) => `/listas/${list.id}?page=${target}${search ? `&q=${encodeURIComponent(search)}` : ""}`;
 
   return (
     <>
@@ -103,9 +123,28 @@ export default async function ListDetailPage({
       </div>
 
       <Card>
-        <CardHeader title="Contactos de la lista" description={`Página ${page} de ${totalPages}`} />
+        <CardHeader
+          title="Contactos de la lista"
+          description={`${search ? `${formatNumber(found)} con «${search}». ` : ""}Página ${page} de ${totalPages}. Marca uno o varios para quitarlos de la lista.`}
+        />
+        <form action={`/listas/${list.id}`} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3">
+          <label htmlFor="list-search" className="sr-only">
+            Buscar en la lista
+          </label>
+          <Input id="list-search" name="q" type="search" defaultValue={search} placeholder="Buscar por nombre, correo o universidad" className="min-w-0 flex-1" />
+          <Button type="submit" variant="secondary">
+            Buscar
+          </Button>
+          {search ? (
+            <Link href={`/listas/${list.id}`} className="text-sm text-brand hover:underline">
+              Ver todos
+            </Link>
+          ) : null}
+        </form>
 
-        {memberships.length === 0 ? (
+        {memberships.length === 0 && search ? (
+          <p className="px-5 py-8 text-center text-sm text-ink-muted">Nadie en esta lista coincide con «{search}».</p>
+        ) : memberships.length === 0 ? (
           <EmptyState
             icon={<IconUsers size={28} />}
             title="La lista está vacía"
@@ -118,52 +157,30 @@ export default async function ListDetailPage({
           />
         ) : (
           <>
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Contacto</Th>
-                  <Th>Universidad</Th>
-                  <Th>Estado</Th>
-                  <Th>En la lista desde</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {memberships.map(({ contact, addedAt, optedOutAt }) => {
-                  const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ");
-                  return (
-                    <tr key={contact.id} className="transition-colors hover:bg-surface-2">
-                      <Td>
-                        <Link href={`/contactos/${contact.id}`} className="group block min-w-0">
-                          <span className="block truncate text-sm font-medium group-hover:text-brand">
-                            {name || contact.email}
-                          </span>
-                          {name ? (
-                            <span className="block truncate text-xs text-ink-faint">{contact.email}</span>
-                          ) : null}
-                        </Link>
-                      </Td>
-                      <Td className="text-sm text-ink-muted">{contact.company ?? "—"}</Td>
-                      <Td>
-                        {optedOutAt && contact.status === CONTACT_STATUS.SUBSCRIBED ? (
-                          <Badge tone="warning">Baja de esta lista</Badge>
-                        ) : (
-                          <Badge tone={contact.status === CONTACT_STATUS.SUBSCRIBED ? "success" : "neutral"}>
-                            {CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status}
-                          </Badge>
-                        )}
-                      </Td>
-                      <Td className="text-xs text-ink-faint">{formatDate(addedAt)}</Td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
+            <ListMembers
+              listId={list.id}
+              listName={list.name}
+              members={memberships.map(({ contact, addedAt, optedOutAt }) => ({
+                id: contact.id,
+                email: contact.email,
+                name: [contact.firstName, contact.lastName].filter(Boolean).join(" "),
+                company: contact.company,
+                status:
+                  optedOutAt && contact.status === CONTACT_STATUS.SUBSCRIBED
+                    ? { label: "Baja de esta lista", tone: "warning" as const }
+                    : {
+                        label: CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status,
+                        tone: contact.status === CONTACT_STATUS.SUBSCRIBED ? ("success" as const) : ("neutral" as const),
+                      },
+                since: formatDate(addedAt),
+              }))}
+            />
 
             {totalPages > 1 ? (
               <div className="flex items-center justify-end gap-2 px-4 py-3">
                 {page > 1 ? (
                   <Link
-                    href={`/listas/${list.id}?page=${page - 1}`}
+                    href={pageHref(page - 1)}
                     className="rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-surface-2"
                   >
                     Anterior
@@ -171,7 +188,7 @@ export default async function ListDetailPage({
                 ) : null}
                 {page < totalPages ? (
                   <Link
-                    href={`/listas/${list.id}?page=${page + 1}`}
+                    href={pageHref(page + 1)}
                     className="rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-surface-2"
                   >
                     Siguiente
