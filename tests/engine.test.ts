@@ -12,7 +12,7 @@ import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
 import { withWorkerLock } from "../src/lib/lock";
-import { getSafetyStatus } from "../src/lib/safety";
+import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
 beforeEach(reset);
 after(() => prisma.$disconnect());
@@ -566,4 +566,56 @@ test("los envíos salen al azar, sin repetir ni saltarse a nadie entre pasadas",
   await processCampaign(campaign.id);
   assert.equal(resend.delivered().length, 150);
   assert.deepEqual(new Set(resend.delivered()), new Set(contacts.map((contact) => contact.email)));
+});
+
+const byDay = (extra: Record<string, unknown>) => ({
+  autopilot: { timezone: "America/New_York", days: Array.from({ length: 7 }, () => ({ on: true, from: 0, to: 24 })), maxPerDay: 100, ...extra },
+});
+const bounceOf = async (campaignId: string, count: number, type: "email.bounced" | "email.complained" = "email.bounced") => {
+  const rows = await prisma.recipient.findMany({
+    where: { campaignId, status: "SENT", bouncedAt: null, complainedAt: null }, include: { contact: true }, take: count,
+  });
+  for (const { id, contact } of rows) {
+    await handleResendEvent({ type, data: { to: [contact.email], tags: { recipient: id }, bounce: { type: "Permanent" } } } as never);
+  }
+};
+
+test("lotes pequeños: 100 al día como mucho y para sola con más del 3 % de rebotes", async () => {
+  const { campaign } = await createCampaign(250, byDay({ strictStop: true }));
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  await processCampaign(campaign.id);
+  assert.equal(resend.delivered().length, 100);
+
+  // Al día siguiente, con 3 de 100 (justo el 3 %) seguiría; con 4, no. El freno de la cuenta no salta hasta 5.
+  await prisma.recipient.updateMany({ where: { campaignId: campaign.id, status: "SENT" }, data: { sentAt: new Date(Date.now() - 26 * 3_600_000) } });
+  await bounceOf(campaign.id, 3);
+  assert.equal((await getCampaignSafety(await campaignOf(campaign.id))).tripped, false);
+  await bounceOf(campaign.id, 1);
+  await processCampaign(campaign.id);
+  const stopped = await campaignOf(campaign.id);
+  assert.equal(stopped.status, "PAUSED");
+  assert.match(stopped.lastError ?? "", /rebotado 4 de los 100/);
+
+  // Pausada, el proceso automático no la vuelve a poner en marcha.
+  await runQueue();
+  assert.equal(resend.delivered().length, 100);
+
+  await acknowledgeSafety(stopped);
+  assert.equal((await getCampaignSafety(await campaignOf(campaign.id))).tripped, false);
+});
+
+test("lotes pequeños: una sola queja la para, y sin la opción no", async () => {
+  for (const strictStop of [true, false]) {
+    await reset();
+    const { campaign } = await createCampaign(150, byDay({ strictStop }));
+    fakeResend();
+    await buildQueue(campaign.id);
+    await processCampaign(campaign.id);
+    await bounceOf(campaign.id, 1, "email.complained");
+    assert.equal((await getCampaignSafety(await campaignOf(campaign.id))).tripped, strictStop);
+    await processCampaign(campaign.id);
+    assert.equal((await campaignOf(campaign.id)).status, strictStop ? "PAUSED" : "SENDING");
+  }
 });

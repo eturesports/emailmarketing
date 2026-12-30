@@ -366,6 +366,8 @@ model Campaign {
   businessHoursOnly Boolean @default(true)
   /// Horario propio (días, horas, zona y tope diario). Si existe, manda sobre businessHoursOnly.
   autopilot       Json?
+  /// Desde cuándo cuenta la parada propia de la campaña: la última vez que alguien la reanudó tras saltar.
+  strictStopResetAt DateTime?
 
   scheduledAt     DateTime?
   sendRatePerHour Int       @default(300)

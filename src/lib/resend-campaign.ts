@@ -24,7 +24,7 @@ import {
   toPayload,
   type ResendPayload,
 } from "./resend";
-import { getSafetyStatus } from "./safety";
+import { getCampaignSafety } from "./safety";
 import { getMailIdentity, getResendApiKey, getTrackingBaseUrl } from "./settings";
 import { oneClickUnsubscribeUrl } from "./tracking";
 import { transportReadiness, type SenderWithUser } from "./transport";
@@ -119,7 +119,7 @@ export async function processResendCampaign(
   };
 
   const brake = async (): Promise<Extract<Outcome, { kind: "stop" }> | null> => {
-    const safety = await getSafetyStatus();
+    const safety = await getCampaignSafety(campaign);
     return safety.tripped
       ? { kind: "stop", stopped: "safety", message: safety.reason ?? "Freno de seguridad.", pause: true }
       : null;
