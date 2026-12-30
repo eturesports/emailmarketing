@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, isAdmin, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
+import { setContactLists } from "@/lib/list-membership";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
 import { CONTACT_STATUS } from "@/lib/constants";
 import { deleteContacts, isRetired, suppress, suppressionFor } from "@/lib/suppression";
@@ -166,14 +167,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     if (fields.company !== undefined) await syncCompanies([id]);
 
-    if (listIds) {
-      await prisma.listMembership.deleteMany({ where: { contactId: id } });
-      if (listIds.length > 0) {
-        await prisma.listMembership.createMany({
-          data: listIds.map((listId) => ({ listId, contactId: id })),
-        });
-      }
-    }
+    if (listIds) await setContactLists(id, listIds);
 
     return { contact: updated };
   });

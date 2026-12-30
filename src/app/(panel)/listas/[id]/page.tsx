@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { LiveRefresh } from "@/components/live-refresh";
 import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { ListActions } from "@/components/list-actions";
@@ -69,6 +70,7 @@ export default async function ListDetailPage({
 
   return (
     <>
+      <LiveRefresh seconds={20} />
       <Link
         href="/listas"
         className="mb-4 inline-flex items-center gap-1 text-xs text-ink-muted hover:text-brand"
@@ -172,6 +174,7 @@ export default async function ListDetailPage({
                         label: CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status,
                         tone: contact.status === CONTACT_STATUS.SUBSCRIBED ? ("success" as const) : ("neutral" as const),
                       },
+                optedOut: Boolean(optedOutAt) && contact.status === CONTACT_STATUS.SUBSCRIBED,
                 since: formatDate(addedAt),
               }))}
             />

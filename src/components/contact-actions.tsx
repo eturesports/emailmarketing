@@ -29,7 +29,7 @@ export function ContactActions({ canDelete }: { canDelete: boolean }) {
 
   async function deleteUnsubscribers() {
     setOpen(false);
-    if (!window.confirm("Se borrarán de la agenda todos los contactos dados de baja. Seguirán bloqueados: no volverán a recibir correos aunque se importen otra vez.")) return;
+    if (!window.confirm("Se borrarán de la agenda todos los contactos dados de baja de todos los correos (quien sólo dejó una lista se queda). Seguirán bloqueados: no volverán a recibir correos aunque se importen otra vez.")) return;
     const response = await fetch("/api/contacts/unsubscribers", { method: "DELETE" }).catch(() => null);
     const data = await response?.json().catch(() => null);
     setMessage(response?.ok ? `${data.deleted} contactos de baja borrados.` : (data?.error ?? "No se han podido borrar."));

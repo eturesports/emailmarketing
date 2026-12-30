@@ -5,12 +5,13 @@ import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { CONTACT_STATUS } from "@/lib/constants";
 import { deleteContacts } from "@/lib/suppression";
+import { rejoinList } from "@/lib/list-membership";
 
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
   ids: z.array(z.string()).min(1, "Selecciona al menos un contacto."),
-  action: z.enum(["delete", "unsubscribe", "resubscribe", "addToList", "removeFromList", "setKind"]),
+  action: z.enum(["delete", "unsubscribe", "resubscribe", "addToList", "removeFromList", "rejoinList", "setKind"]),
   listId: z.string().optional(),
   kind: z.enum(["COACH", "PLAYER", "PARENT"]).nullable().optional(),
 });
@@ -71,6 +72,12 @@ export async function POST(request: NextRequest) {
           });
         }
         return { affected: missing.length };
+      }
+
+      case "rejoinList": {
+        if (!listId || ids.length !== 1) throw new ApiError(400, "Elige un contacto y una lista.");
+        if (!(await rejoinList(ids[0], listId))) throw new ApiError(409, "Este contacto ya no consta como baja de la lista. Recarga la página.");
+        return { affected: 1 };
       }
 
       case "removeFromList": {

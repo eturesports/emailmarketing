@@ -13,6 +13,8 @@ export type ListMember = {
   company: string | null;
   /** Texto y tono de su estado, ya resueltos en el servidor. */
   status: { label: string; tone: "success" | "neutral" | "warning" };
+  /** Se dio de baja de esta lista, pero no de todos los correos. */
+  optedOut: boolean;
   since: string;
 };
 
@@ -58,6 +60,27 @@ export function ListMembers({ listId, listName, members }: { listId: string; lis
     const count = data.affected ?? ids.length;
     setDone(`${formatNumber(count)} ${count === 1 ? "contacto quitado" : "contactos quitados"} de «${listName}». Siguen en Contactos.`);
     setSelected(new Set());
+    startTransition(() => router.refresh());
+  }
+
+  async function rejoin(member: ListMember) {
+    if (busy) return;
+    if (!window.confirm(`${member.email} pidió no recibir más correos de «${listName}». Vuelve a suscribirlo sólo si te lo ha pedido. ¿Continuar?`)) return;
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    const response = await fetch("/api/contacts/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: [member.id], action: "rejoinList", listId }),
+    }).catch(() => null);
+    const data = (await response?.json().catch(() => null)) as { error?: string } | null;
+    setBusy(false);
+    if (!response?.ok) {
+      setError(data?.error ?? "No se ha podido volver a suscribir. Inténtalo de nuevo.");
+      return;
+    }
+    setDone(`${member.email} vuelve a recibir los correos de «${listName}».`);
     startTransition(() => router.refresh());
   }
 
@@ -132,7 +155,12 @@ export function ListMembers({ listId, listName, members }: { listId: string; lis
                 <Badge tone={member.status.tone}>{member.status.label}</Badge>
               </Td>
               <Td className="whitespace-nowrap text-xs text-ink-faint">{member.since}</Td>
-              <Td className="text-right">
+              <Td className="whitespace-nowrap text-right">
+                {member.optedOut ? (
+                  <Button size="sm" variant="secondary" disabled={busy} aria-label={`Volver a suscribir a ${member.name || member.email}`} onClick={() => rejoin(member)}>
+                    Volver a suscribir
+                  </Button>
+                ) : null}
                 <Button size="sm" variant="ghost" disabled={busy} aria-label={`Quitar a ${member.name || member.email} de la lista`} onClick={() => remove([member.id])}>
                   Quitar
                 </Button>

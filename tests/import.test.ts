@@ -7,11 +7,12 @@ import { guessMapping, parseSpreadsheet } from "../src/lib/spreadsheet";
 
 import { runImport, buildSampleCsv } from "../src/lib/import";
 import { clearSheetPeople, ensureSheetList, saveSheetPeople, sheetDataFor, sheetHeaders, sheetPeople } from "../src/lib/sheet-source";
-import { contactWhere } from "../src/lib/contact-filter";
+import { contactWhere, viewWhere } from "../src/lib/contact-filter";
 import { parseContactKind } from "../src/lib/contact-kind";
 import { buildQueue, processCampaign } from "../src/lib/sender";
 import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
+import { listUnsubscribed, rejoinList, setContactLists } from "../src/lib/list-membership";
 import { syncCompanies } from "../src/lib/company";
 import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByToken, unsubscribeFromLists } from "../src/lib/unsubscribe";
 
@@ -472,4 +473,34 @@ test("baja de una lista: deja de recibir por ella, no por las demás, y se puede
   await prisma.campaignList.delete({ where: { campaignId_listId: { campaignId: campaign.id, listId: other.id } } });
   await resubscribeToLists(first.unsubscribeToken, campaign.id);
   assert.equal((await listChoiceFor(first.id, campaign.id)).optedOut, 0);
+});
+
+test("baja de una lista: consta en Bajas, no se pierde por descuido y se deshace a mano", async () => {
+  const { campaign, list } = await createCampaign(2);
+  const [first, second] = await prisma.contact.findMany({ where: { memberships: { some: { listId: list.id } } }, orderBy: { email: "asc" } });
+  const other = await prisma.contactList.create({ data: { name: "Otra lista para conservar" } });
+  await prisma.contact.update({ where: { id: second.id }, data: { status: "UNSUBSCRIBED", unsubscribedAt: new Date("2026-01-01") } });
+  await unsubscribeFromLists(first.unsubscribeToken, campaign.id);
+
+  const { total, rows } = await listUnsubscribed(0, 30);
+  assert.equal(total, 2);
+  assert.deepEqual(rows.map((row) => [row.id, row.lists.map((entry) => entry.id)]), [[first.id, [list.id]], [second.id, []]]);
+  assert.deepEqual((await listUnsubscribed(1, 1)).rows.map((row) => row.id), [second.id]);
+
+  // Editar las listas del contacto no reactiva la que dejó.
+  await setContactLists(first.id, [list.id, other.id]);
+  const optedOut = () => prisma.listMembership.findMany({ where: { contactId: first.id, optedOutAt: { not: null } }, select: { listId: true } });
+  assert.deepEqual(await optedOut(), [{ listId: list.id }]);
+  assert.equal(await prisma.listMembership.count({ where: { contactId: first.id } }), 2);
+
+  // Un segmento sobre esa misma lista tampoco le escribe.
+  assert.equal(await prisma.contact.count({ where: { id: first.id, ...viewWhere(`listId=${list.id}`) } }), 0);
+  assert.equal(await prisma.contact.count({ where: { id: first.id, ...viewWhere(`listId=${other.id}`) } }), 1);
+
+  assert.equal(await rejoinList(first.id, list.id), true);
+  assert.equal(await rejoinList(first.id, list.id), false);
+  assert.deepEqual(await optedOut(), []);
+  assert.deepEqual((await listUnsubscribed(0, 30)).rows.map((row) => row.id), [second.id]);
+  await buildQueue(campaign.id);
+  assert.deepEqual(await prisma.recipient.findMany({ where: { campaignId: campaign.id }, select: { contactId: true } }), [{ contactId: first.id }]);
 });
