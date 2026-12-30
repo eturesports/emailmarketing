@@ -146,6 +146,8 @@ model Contact {
   /// UNKNOWN | VALID | RISKY | INVALID (ver lib/verify.ts).
   verification       String    @default("UNKNOWN")
   verificationReason String?
+  /// Quién la comprobó: nulo si fue la comprobación propia; «KICKBOX» si vino de Kickbox.
+  verificationSource String?
   verifiedAt         DateTime?
 
   /// De dónde salió el permiso para escribirle ("Formulario web", "Evento X") y

@@ -128,6 +128,9 @@ export const VERIFICATION = {
 
 export type Verification = (typeof VERIFICATION)[keyof typeof VERIFICATION];
 
+/** Marca de las direcciones cuyo resultado se cargó desde Kickbox. */
+export const VERIFIED_BY_KICKBOX = "KICKBOX";
+
 export const VERIFICATION_LABELS: Record<Verification, string> = {
   UNKNOWN: "Sin comprobar",
   VALID: "Válida",

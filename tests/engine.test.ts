@@ -6,7 +6,8 @@ import { withSignature } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
 import { buildQueue, processCampaign, runQueue } from "../src/lib/sender";
 import { handleResendEvent } from "../src/lib/resend-events";
-import { countBouncedInLists, removeBouncedFromLists } from "../src/lib/bounces";
+import { countBouncedInLists, removeBouncedFromLists, retireAddresses } from "../src/lib/bounces";
+import { applyKickboxResults, parseKickboxResults } from "../src/lib/kickbox";
 import { hostInlineImages } from "../src/lib/mail-images";
 import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
@@ -224,6 +225,42 @@ test("las imágenes pegadas en el HTML se alojan y el correo las enlaza", async 
   assert.equal((await prisma.mailImage.findUniqueOrThrow({ where: { id } })).data.length, Buffer.from(pixel, "base64").length);
   assert.equal(await hostInlineImages(hosted), hosted);
   assert.ok(rebaseHostedImages(hosted, "https://email.marca.test").includes("https://email.marca.test/api/media/"));
+});
+
+test("Kickbox: el CSV etiqueta a los comprobados y los inexistentes se pueden quitar o eliminar", async () => {
+  const { contacts, list } = await createCampaign(4);
+  const csv = [
+    "email,result,reason,sendex",
+    `${contacts[0].email},deliverable,accepted_email,0.9`,
+    `${contacts[1].email.toUpperCase()},undeliverable,rejected_email,0`,
+    `${contacts[2].email},risky,low_deliverability,0.4`,
+    "nadie@fuera.test,undeliverable,invalid_domain,0",
+  ].join("\n");
+  const rows = parseKickboxResults(csv);
+  assert.ok(rows);
+  assert.equal(parseKickboxResults("a@b.test\nc@d.test"), null, "una lista suelta no es un fichero de Kickbox");
+  assert.deepEqual(await applyKickboxResults(rows, true), { given: 4, contacts: 3, valid: 1, risky: 1, invalid: 1 });
+
+  const after = await prisma.contact.findMany({ where: { id: { in: contacts.map(({ id }) => id) } }, orderBy: { email: "asc" } });
+  const of = (index: number) => after.find((contact) => contact.id === contacts[index].id)!;
+  assert.equal(of(0).verificationSource, "KICKBOX");
+  assert.equal(of(0).verification, "VALID");
+  assert.equal(of(1).verification, "INVALID");
+  assert.match(of(1).verificationReason ?? "", /Kickbox: no existe/);
+  assert.equal(of(3).verificationSource, null, "el que no venía en el fichero no se toca");
+
+  assert.deepEqual(await retireAddresses({ source: "invalid" }, "preview"), { given: 0, contacts: 1, inLists: 1, removed: 0, deleted: 0 });
+  assert.equal((await retireAddresses({ source: "invalid" }, "lists")).removed, 1);
+  assert.equal(await prisma.listMembership.count({ where: { listId: list.id } }), 3);
+  assert.equal((await retireAddresses({ source: "invalid" }, "delete")).deleted, 1);
+  assert.equal(await prisma.contact.count({ where: { id: contacts[1].id } }), 0);
+  assert.equal((await prisma.suppression.findUniqueOrThrow({ where: { email: contacts[1].email } })).status, "BOUNCED");
+
+  // Una lista pegada: se marcan como no válidas, o se borran y quedan bloqueadas aunque no estuvieran en la agenda.
+  assert.equal((await retireAddresses({ emails: [contacts[3].email] }, "lists")).removed, 1);
+  assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: contacts[3].id } })).verification, "INVALID");
+  await retireAddresses({ emails: [contacts[3].email, "otro@fuera.test"] }, "delete");
+  assert.equal(await prisma.suppression.count({ where: { email: { in: [contacts[3].email, "otro@fuera.test"] } } }), 2);
 });
 
 test("sin dirección postal no sale nada", async () => {

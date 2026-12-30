@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { CONTACT_STATUS, EVENT_TYPE } from "@/lib/constants";
 import { countBouncedInLists } from "@/lib/bounces";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 import { Card, EmptyState, LinkButton, PageHeader, Table, Td, Th } from "@/components/ui";
 import { Pager } from "@/components/charts";
 import { ContactTabs } from "@/components/contact-tabs";
-import { BounceCleaner } from "@/components/bounce-cleaner";
+import { RetireButtons } from "@/components/address-remover";
 
 export const metadata: Metadata = { title: "Rebotes" };
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 30;
 
 export default async function BouncesPage({ searchParams }: { searchParams: Promise<{ pagina?: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const page = Math.max(1, Number.parseInt((await searchParams).pagina ?? "1", 10) || 1);
   const where = { status: CONTACT_STATUS.BOUNCED };
 
@@ -55,7 +55,7 @@ export default async function BouncesPage({ searchParams }: { searchParams: Prom
               <LinkButton href={`/api/contacts/export?status=${CONTACT_STATUS.BOUNCED}`} variant="ghost" prefetch={false}>
                 Descargar CSV
               </LinkButton>
-              <BounceCleaner inLists={inLists} />
+              <RetireButtons source={{ source: "bounced" }} contacts={total} inLists={inLists} canDelete={isAdmin(user)} />
             </div>
           ) : undefined
         }

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { VERIFICATION, VERIFICATION_LABELS, type Verification } from "@/lib/constants";
 import { formatDateTime, formatNumber, truncate } from "@/lib/utils";
 import { Badge, Card, CardHeader, PageHeader, Table, Td, Th } from "@/components/ui";
 import { Donut, LinkTabs, Pager } from "@/components/charts";
 import { VerifyButton } from "@/components/verify-button";
+import { AddressRemover, RetireButtons } from "@/components/address-remover";
 
 export const metadata: Metadata = { title: "Verificación" };
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ const RESULTS: Verification[] = [VERIFICATION.VALID, VERIFICATION.RISKY, VERIFIC
 type Search = { vista?: string; resultado?: string; pagina?: string };
 
 export default async function VerificationPage({ searchParams }: { searchParams: Promise<Search> }) {
-  await requireUser();
+  const user = await requireUser();
   const params = await searchParams;
   const view = VIEWS.some((entry) => entry.key === params.vista) ? (params.vista as string) : "resumen";
   const pendingTotal = await prisma.contact.count({ where: { verification: VERIFICATION.UNKNOWN } });
@@ -169,6 +170,10 @@ export default async function VerificationPage({ searchParams }: { searchParams:
     }),
   ]);
 
+  const canDelete = isAdmin(user);
+  const invalidTotal = groups.find((group) => group.verification === VERIFICATION.INVALID)?._count._all ?? 0;
+  const invalidInLists = await prisma.contact.count({ where: { verification: VERIFICATION.INVALID, memberships: { some: {} } } });
+
   const count = (status: Verification) => groups.find((group) => group.verification === status)?._count._all ?? 0;
   const pending = count(VERIFICATION.UNKNOWN);
   const verified = count(VERIFICATION.VALID) + count(VERIFICATION.RISKY) + count(VERIFICATION.INVALID);
@@ -184,6 +189,33 @@ export default async function VerificationPage({ searchParams }: { searchParams:
   return (
     <>
       {header}
+
+      <div className="mb-4 grid gap-4 lg:grid-cols-2">
+        <Card className="p-5">
+          <h2 className="font-medium text-ink">Cargar lo que ha dicho Kickbox</h2>
+          <p className="mb-4 mt-1 text-sm text-ink-muted">
+            Tras comprobar una lista en Kickbox, descarga sus resultados y cárgalos aquí. Cada contacto comprobado queda etiquetado en
+            Contactos, y los que no existen dejan de recibir envíos.
+          </p>
+          <AddressRemover canDelete={canDelete} />
+        </Card>
+        <Card className="p-5">
+          <h2 className="font-medium text-ink">Direcciones que no existen</h2>
+          <p className="mt-1 text-sm text-ink-muted">
+            {invalidTotal === 0
+              ? "Ahora mismo no hay ninguna marcada como no válida."
+              : `${formatNumber(invalidTotal)} ${invalidTotal === 1 ? "contacto tiene" : "contactos tienen"} la dirección marcada como no válida, por Kickbox o por la comprobación propia. Ya no ${invalidTotal === 1 ? "recibe" : "reciben"} envíos; ${formatNumber(invalidInLists)} ${invalidInLists === 1 ? "sigue apuntado" : "siguen apuntados"} en alguna lista.`}
+          </p>
+          {invalidTotal > 0 ? (
+            <div className="mt-4 space-y-3">
+              <RetireButtons source={{ source: "invalid" }} contacts={invalidTotal} inLists={invalidInLists} canDelete={canDelete} />
+              <p className="text-xs text-ink-faint">
+                Quitar de las listas conserva el contacto. Eliminar lo borra de la agenda y deja su dirección en Bloqueados.
+              </p>
+            </div>
+          ) : null}
+        </Card>
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="p-5">

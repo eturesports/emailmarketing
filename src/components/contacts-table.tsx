@@ -46,6 +46,7 @@ export type ContactRow = {
   hasConsent: boolean;
   verification: string;
   verificationReason: string | null;
+  verifiedByKickbox: boolean;
   createdAt: string;
   lists: Array<{ id: string; name: string; color: string }>;
 };
@@ -314,6 +315,7 @@ export function ContactsTable({
                 {label}
               </option>
             ))}
+            <option value="KICKBOX">Verificado con Kickbox</option>
           </Select>
 
           <Select
@@ -501,6 +503,17 @@ export function ContactsTable({
                             <span className="block truncate text-xs text-ink-faint">{contact.email}</span>
                           ) : null}
                         </Link>
+                        {contact.verifiedByKickbox ? (
+                          <span title={contact.verificationReason ?? undefined} className="mt-1 inline-block">
+                            <Badge tone={contact.verification === "VALID" ? "success" : contact.verification === "RISKY" ? "warning" : "danger"}>
+                              {contact.verification === "VALID"
+                                ? "Verificado con Kickbox"
+                                : contact.verification === "RISKY"
+                                  ? "Kickbox: dudosa"
+                                  : "Kickbox: no existe"}
+                            </Badge>
+                          </span>
+                        ) : null}
                       </Td>
                       {show("tipo") ? (
                         <Td>

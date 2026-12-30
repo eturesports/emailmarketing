@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { CONSENT_FILTER } from "./consent";
+import { VERIFIED_BY_KICKBOX } from "./constants";
 import { CONTACT_SORTS, FILTER_FIELDS, parseConditions, type ContactSort } from "./contact-view";
 
 export type ContactFilters = { q?: string; status?: string; listId?: string; verification?: string; consent?: string; companyId?: string; kind?: string; f?: string | string[] | null };
@@ -18,7 +19,7 @@ export function contactWhere({ q, status, listId, verification, consent, company
       : {}),
     ...(status ? { status } : {}),
     ...(listId ? { memberships: { some: { listId } } } : {}),
-    ...(verification ? { verification } : {}),
+    ...(verification === VERIFIED_BY_KICKBOX ? { verificationSource: VERIFIED_BY_KICKBOX } : verification ? { verification } : {}),
     ...(companyId ? { companyId } : {}),
     ...(kind === "NONE" ? { kind: null } : kind ? { kind } : {}),
     ...(consent === "si" ? CONSENT_FILTER : {}),
