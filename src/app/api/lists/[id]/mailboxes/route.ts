@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
@@ -8,6 +9,9 @@ import { getKickboxApiKey } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/** Cuántas direcciones comprobar como mucho en esta tanda. */
+const schema = z.object({ limit: z.number().int().min(1).max(100_000) });
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -39,15 +43,14 @@ export async function GET(_request: NextRequest, { params }: Params) {
   });
 }
 
-/** Comprueba una tanda. La pantalla la repite hasta que no quede nadie. */
-export async function POST(_request: NextRequest, { params }: Params) {
+/** Comprueba una tanda. La pantalla la repite hasta llegar a las que se pidieron. */
+export async function POST(request: NextRequest, { params }: Params) {
   return handleApi(async () => {
     const id = await open(params);
+    const parsed = schema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) throw new ApiError(400, "Indica cuántas direcciones quieres comprobar.");
     // El mismo cerrojo que el envío: dos tandas a la vez pagarían dos veces por la misma dirección.
-    const done = await withWorkerLock(30_000, async () => {
-      await explained(() => checkListMailboxes(id));
-      return true;
-    });
-    return { busy: done === null, summary: await listMailboxSummary(id) };
+    const checked = await withWorkerLock(30_000, () => explained(() => checkListMailboxes(id, parsed.data.limit)));
+    return { busy: checked === null, checked: checked ?? 0, summary: await listMailboxSummary(id) };
   });
 }

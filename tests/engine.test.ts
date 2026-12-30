@@ -11,7 +11,7 @@ import { hostInlineImages } from "../src/lib/mail-images";
 import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { setKickboxApiKey, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
-import { checkListMailboxes, listMailboxSummary } from "../src/lib/mailbox";
+import { checkListMailboxes, createListOfExisting, listMailboxSummary } from "../src/lib/mailbox";
 import { withWorkerLock } from "../src/lib/lock";
 import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
@@ -719,4 +719,24 @@ test("comprobar una lista entera: sólo quien puede recibir, por tandas y sin re
   // Pasados 90 días hay que volver a comprobar.
   await prisma.contact.updateMany({ where: { id: contacts[9].id }, data: { mailboxCheckedAt: new Date(Date.now() - 91 * 24 * 3_600_000) } });
   assert.equal((await listMailboxSummary(list.id)).unchecked, 1);
+});
+
+test("comprobar sólo una parte de la lista y crear otra con los que existen", async () => {
+  await setKickboxApiKey("clave");
+  const { contacts, list } = await createCampaign(20);
+  const { campaign: earlier } = await createCampaign(1);
+  const asked = fakeKickbox((email) => json(200, { success: true, result: email === asked[0] ? "undeliverable" : "deliverable", reason: "rejected_email" }));
+
+  assert.equal(await checkListMailboxes(list.id, 12), 12);
+  assert.equal(new Set(asked).size, 12);
+  assert.ok(asked.every((email) => contacts.some((contact) => contact.email === email)));
+  assert.deepEqual(await listMailboxSummary(list.id), { exists: 11, missing: 1, doubtful: 0, unchecked: 8 });
+
+  // De los 11, uno recibió otra campaña hace poco y otro dejó la lista.
+  const [recent, left] = contacts.filter((contact) => asked.slice(1).includes(contact.email));
+  await prisma.recipient.create({ data: { campaignId: earlier.id, contactId: recent.id, status: "SENT", sentAt: new Date() } });
+  await prisma.listMembership.updateMany({ where: { contactId: left.id }, data: { optedOutAt: new Date() } });
+  const created = await createListOfExisting(list.id, "Comprobados");
+  assert.deepEqual([created.count, created.recent], [9, 1]);
+  assert.deepEqual(await listMailboxSummary(created.id), { exists: 9, missing: 0, doubtful: 0, unchecked: 0 });
 });

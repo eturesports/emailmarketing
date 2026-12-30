@@ -170,17 +170,71 @@ export async function listMailboxSummary(listId: string): Promise<MailboxSummary
   return { exists, missing, doubtful, unchecked };
 }
 
-/** Comprueba una tanda de los que faltan en la lista. */
-export async function checkListMailboxes(listId: string): Promise<void> {
+/** Comprueba al azar una tanda de los que faltan en la lista, `limit` como mucho. Devuelve cuántos. */
+export async function checkListMailboxes(listId: string, limit = MAILBOX_CHECKS_PER_ROUND): Promise<number> {
   const apiKey = await getKickboxApiKey();
   if (!apiKey) throw new MailboxServiceError("Falta la clave de Kickbox. Un administrador puede añadirla en Ajustes.", true);
   const members = await prisma.listMembership.findMany({
     where: mailboxMemberWhere(listId, "UNCHECKED"),
-    select: { contact: { select: { id: true, email: true } } },
-    orderBy: { contactId: "asc" },
-    take: MAILBOX_CHECKS_PER_ROUND,
+    select: { contactId: true },
   });
-  await inParallel(members, async ({ contact }) => void (await checkAndSave(contact, apiKey)));
+  const picked = sample(members.map((member) => member.contactId), Math.min(limit, MAILBOX_CHECKS_PER_ROUND));
+  const contacts = await prisma.contact.findMany({ where: { id: { in: picked } }, select: { id: true, email: true } });
+  await inParallel(contacts, async (contact) => void (await checkAndSave(contact, apiKey)));
+  return contacts.length;
+}
+
+/** `count` elementos al azar, sin repetir. */
+function sample<T>(items: T[], count: number): T[] {
+  const pool = [...items];
+  const size = Math.min(count, pool.length);
+  for (let index = 0; index < size; index += 1) {
+    const other = index + Math.floor(Math.random() * (pool.length - index));
+    [pool[index], pool[other]] = [pool[other], pool[index]];
+  }
+  return pool.slice(0, size);
+}
+
+const RECENT_MS = 30 * 24 * 3_600_000;
+
+/**
+ * Lista nueva con los de esta cuyo buzón existe y que pueden recibir correos,
+ * sin quienes ya recibieron alguna campaña en los últimos 30 días.
+ */
+export async function createListOfExisting(listId: string, name: string): Promise<{ id: string; count: number; recent: number }> {
+  const source = await prisma.contactList.findUniqueOrThrow({ where: { id: listId }, select: { color: true, publicName: true } });
+  const members = await prisma.listMembership.findMany({
+    where: {
+      AND: [
+        mailboxMemberWhere(listId, MAILBOX.EXISTS),
+        { optedOutAt: null, contact: { status: CONTACT_STATUS.SUBSCRIBED, verification: { not: VERIFICATION.INVALID }, ...CONSENT_FILTER } },
+      ],
+    },
+    select: {
+      contactId: true,
+      contact: {
+        select: {
+          recipients: {
+            where: {
+              OR: [
+                { sentAt: { gte: new Date(Date.now() - RECENT_MS) } },
+                { status: { in: [RECIPIENT_STATUS.SENDING, RECIPIENT_STATUS.UNCERTAIN] } },
+              ],
+            },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+  const ids = members.filter((member) => member.contact.recipients.length === 0).map((member) => member.contactId);
+  if (ids.length === 0) return { id: "", count: 0, recent: members.length };
+  const list = await prisma.contactList.create({
+    data: { name, color: source.color, publicName: source.publicName, memberships: { createMany: { data: ids.map((contactId) => ({ contactId })) } } },
+    select: { id: true },
+  });
+  return { id: list.id, count: ids.length, recent: members.length - ids.length };
 }
 
 async function hold(recipientId: string, reason: string | null): Promise<void> {

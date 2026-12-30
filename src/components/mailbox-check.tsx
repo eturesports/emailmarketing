@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { MAILBOX_LABELS } from "@/lib/constants";
 import type { MailboxSummary } from "@/lib/mailbox";
 import { formatNumber } from "@/lib/utils";
-import { Alert, Button, Card } from "./ui";
+import { Alert, Button, Card, Input } from "./ui";
 
 type Key = keyof typeof MAILBOX_LABELS;
 const FIELDS: [Key, keyof MailboxSummary][] = [
@@ -22,12 +22,14 @@ const MAX_BUSY = 15;
 /** Pregunta a Kickbox por los buzones de la lista, diciendo antes lo que cuesta. */
 export function MailboxCheck({
   listId,
+  listName,
   connected,
   summary: initial,
   current,
   hrefs,
 }: {
   listId: string;
+  listName: string;
   connected: boolean;
   summary: MailboxSummary;
   current: string;
@@ -37,14 +39,20 @@ export function MailboxCheck({
   const [live, setLive] = useState<MailboxSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "danger" | "warning"; text: string } | null>(null);
+  const [amount, setAmount] = useState("");
+  const [left, setLeft] = useState(0);
+  const [creating, setCreating] = useState(false);
   const stop = useRef(false);
   const summary = live ?? initial;
 
-  async function call(method: "GET" | "POST") {
-    const response = await fetch(`/api/lists/${listId}/mailboxes`, { method }).catch(() => null);
+  async function call(limit?: number) {
+    const response = await fetch(
+      `/api/lists/${listId}/mailboxes`,
+      limit === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit }) },
+    ).catch(() => null);
     const data = await response?.json().catch(() => null);
     if (!response?.ok || !data) throw new Error(data?.error ?? "No se ha podido comprobar. Lo ya comprobado está guardado.");
-    return data as { summary: MailboxSummary; balance?: number | null; busy?: boolean };
+    return data as { summary: MailboxSummary; balance?: number | null; busy?: boolean; checked?: number };
   }
 
   async function run() {
@@ -52,17 +60,22 @@ export function MailboxCheck({
     setNotice(null);
     stop.current = false;
     try {
-      const { summary: before, balance } = await call("GET");
-      const cost = before.unchecked;
-      const credits = balance === null || balance === undefined ? "" : ` Te quedan ${formatNumber(balance)}.`;
-      const short = typeof balance === "number" && balance < cost ? " No llegan para toda la lista: se comprobarán los que se pueda." : "";
-      if (cost === 0 || !window.confirm(`Se comprobarán ${formatNumber(cost)} direcciones y se gastarán hasta ${formatNumber(cost)} créditos de Kickbox.${credits}${short}\n\nKickbox recibirá esas direcciones. ¿Continuar?`)) return;
+      const { summary: before, balance } = await call();
+      const asked = amount.trim() === "" ? before.unchecked : Math.floor(Number(amount));
+      if (!(asked >= 1)) throw new Error("Escribe cuántas direcciones quieres comprobar.");
+      const cost = Math.min(asked, before.unchecked);
+      if (cost === 0) return;
+      const credits = typeof balance === "number" ? ` Te quedan ${formatNumber(balance)}.` : "";
+      const short = typeof balance === "number" && balance < cost ? " No llegan para todas: se comprobarán las que se pueda." : "";
+      const which = cost < before.unchecked ? `${formatNumber(cost)} direcciones al azar, de las ${formatNumber(before.unchecked)} que faltan,` : `${formatNumber(cost)} direcciones`;
+      if (!window.confirm(`Se comprobarán ${which} y se gastarán hasta ${formatNumber(cost)} créditos de Kickbox.${credits}${short}\n\nKickbox recibirá esas direcciones. ¿Continuar?`)) return;
 
       setLive(before);
-      let left = cost;
+      setLeft(cost);
+      let pending = cost;
       let waits = 0;
-      while (left > 0 && !stop.current) {
-        const next = await call("POST");
+      while (pending > 0 && !stop.current) {
+        const next = await call(pending);
         setLive(next.summary);
         if (next.busy) {
           waits += 1;
@@ -71,14 +84,16 @@ export function MailboxCheck({
           continue;
         }
         waits = 0;
-        // Sin avanzar no se insiste: cada intento puede costar créditos.
-        if (next.summary.unchecked >= left) throw new Error("La comprobación no avanza. Vuelve a intentarlo más tarde.");
-        left = next.summary.unchecked;
+        // Ya no queda nadie más por comprobar en la lista.
+        if (!next.checked) break;
+        pending -= next.checked;
+        setLeft(pending);
       }
+      setAmount("");
       setNotice(
-        left > 0
-          ? { tone: "warning", text: `Comprobación parada. Faltan ${formatNumber(left)}.` }
-          : { tone: "success", text: "Lista comprobada. Los que no existen ya no recibirán campañas." },
+        stop.current && pending > 0
+          ? { tone: "warning", text: `Comprobación parada. Se han comprobado ${formatNumber(cost - pending)}.` }
+          : { tone: "success", text: `Comprobadas ${formatNumber(cost - pending)} direcciones. Las que no existen ya no recibirán campañas.` },
       );
     } catch (error) {
       setNotice({ tone: "danger", text: error instanceof Error ? error.message : "No se ha podido comprobar." });
@@ -87,6 +102,22 @@ export function MailboxCheck({
       setLive(null);
       router.refresh();
     }
+  }
+
+  async function createList() {
+    const name = window.prompt("Nombre de la lista nueva. Entran los que existen, sin quienes ya recibieron una campaña en los últimos 30 días.", `${listName} · Comprobados`.slice(0, 120))?.trim();
+    if (!name) return;
+    setCreating(true);
+    setNotice(null);
+    const response = await fetch(`/api/lists/${listId}/mailboxes/list`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }).catch(() => null);
+    const data = (await response?.json().catch(() => null)) as { id?: string; error?: string } | null;
+    setCreating(false);
+    if (!response?.ok || !data?.id) return setNotice({ tone: "danger", text: data?.error ?? "No se ha podido crear la lista." });
+    router.push(`/listas/${data.id}`);
   }
 
   return (
@@ -107,9 +138,25 @@ export function MailboxCheck({
             Parar
           </Button>
         ) : (
-          <Button type="button" variant="secondary" disabled={busy || summary.unchecked === 0} onClick={run}>
-            {busy ? "Consultando…" : summary.unchecked === 0 ? "Todo comprobado" : "Comprobar buzones"}
-          </Button>
+          <div className="flex items-center gap-2">
+            {summary.unchecked > 0 ? (
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={summary.unchecked}
+                aria-label="Cuántas direcciones comprobar"
+                placeholder={`Todas (${formatNumber(summary.unchecked)})`}
+                className="w-36"
+                value={amount}
+                disabled={busy}
+                onChange={(event) => setAmount(event.target.value)}
+              />
+            ) : null}
+            <Button type="button" variant="secondary" disabled={busy || summary.unchecked === 0} onClick={run}>
+              {busy ? "Consultando…" : summary.unchecked === 0 ? "Todo comprobado" : "Comprobar buzones"}
+            </Button>
+          </div>
         )}
       </div>
       <nav aria-label="Filtrar por buzón" className="mt-3 flex flex-wrap gap-2">
@@ -125,10 +172,15 @@ export function MailboxCheck({
             {MAILBOX_LABELS[key]} <span className="tabular-nums">{formatNumber(summary[field])}</span>
           </Link>
         ))}
+        {summary.exists > 0 && !busy ? (
+          <button type="button" disabled={creating} onClick={createList} className="tap text-xs text-brand hover:underline">
+            {creating ? "Creando…" : "Crear lista con los que existen"}
+          </button>
+        ) : null}
       </nav>
       {busy && live ? (
         <p role="status" className="mt-3 text-sm text-ink-muted">
-          Comprobando. Faltan {formatNumber(live.unchecked)}. Deja esta página abierta.
+          Comprobando. Faltan {formatNumber(left)}. Deja esta página abierta.
         </p>
       ) : null}
       {notice ? (

@@ -145,6 +145,7 @@ export default async function ListDetailPage({
       {total > 0 ? (
         <MailboxCheck
           listId={list.id}
+          listName={list.name}
           connected={kickboxKey !== null}
           summary={mailboxes}
           current={mailbox}
