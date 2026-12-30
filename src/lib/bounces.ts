@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { removeMemberships } from "./list-membership";
 import { CONTACT_STATUS } from "./constants";
 
 /**
@@ -10,10 +11,7 @@ import { CONTACT_STATUS } from "./constants";
  * posterior no lo vuelve a dar por bueno.
  */
 export async function removeBouncedFromLists(listId?: string): Promise<number> {
-  const { count } = await prisma.listMembership.deleteMany({
-    where: { contact: { status: CONTACT_STATUS.BOUNCED }, ...(listId ? { listId } : {}) },
-  });
-  return count;
+  return removeMemberships({ contact: { status: CONTACT_STATUS.BOUNCED }, ...(listId ? { listId } : {}) });
 }
 
 /** Cuántos rebotados siguen apuntados en alguna lista. */

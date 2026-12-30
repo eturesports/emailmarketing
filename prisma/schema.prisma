@@ -171,6 +171,7 @@ model Contact {
   companyRef Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
   memberships ListMembership[]
+  listOptOuts ListOptOut[]
   recipients  Recipient[]
   events      Event[]
   noteItems   Note[]
@@ -263,6 +264,7 @@ model ContactList {
   sheetCampaign   Campaign? @relation("HojaDeCampana", fields: [sheetCampaignId], references: [id], onDelete: Cascade)
 
   memberships   ListMembership[]
+  optOuts       ListOptOut[]
   campaignLists CampaignList[]
 }
 
@@ -284,6 +286,20 @@ model ListMembership {
   /// Cuándo pidió dejar de recibir los correos de esta lista. Sigue en ella,
   /// para que la baja se recuerde, pero las campañas no le escriben por ella.
   optedOutAt DateTime?
+
+  list    ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  contact Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([listId, contactId])
+  @@index([contactId])
+}
+
+/// Baja de una lista de alguien a quien después se quitó de ella. Si se le
+/// vuelve a añadir o a importar, entra ya de baja. Ver lib/list-membership.ts.
+model ListOptOut {
+  listId     String
+  contactId  String
+  optedOutAt DateTime
 
   list    ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
   contact Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
@@ -438,6 +454,9 @@ model Recipient {
   rootId String?
   root   Recipient?  @relation("SeguimientoDe", fields: [rootId], references: [id], onDelete: Cascade)
   follow Recipient[] @relation("SeguimientoDe")
+
+  /// Puesto en la cola, al azar y fijo: los envíos no salen por orden alfabético.
+  sendOrder Float @default(dbgenerated("random()"))
 
   /// Momento a partir del cual puede enviarse. Nulo = en cuanto le toque.
   /// Los seguimientos lo usan para respetar su espera.

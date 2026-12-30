@@ -5,7 +5,7 @@ import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { CONTACT_STATUS } from "@/lib/constants";
 import { deleteContacts } from "@/lib/suppression";
-import { rejoinList } from "@/lib/list-membership";
+import { addToList, rejoinList, removeMemberships } from "@/lib/list-membership";
 
 export const dynamic = "force-dynamic";
 
@@ -59,19 +59,7 @@ export async function POST(request: NextRequest) {
       case "addToList": {
         if (!listId) throw new ApiError(400, "Indica a qué lista quieres añadirlos.");
 
-        const existing = await prisma.listMembership.findMany({
-          where: { listId, contactId: { in: ids } },
-          select: { contactId: true },
-        });
-        const known = new Set(existing.map((entry) => entry.contactId));
-        const missing = ids.filter((id) => !known.has(id));
-
-        if (missing.length > 0) {
-          await prisma.listMembership.createMany({
-            data: missing.map((contactId) => ({ listId, contactId })),
-          });
-        }
-        return { affected: missing.length };
+        return { affected: (await addToList(listId, ids)).added };
       }
 
       case "rejoinList": {
@@ -83,10 +71,7 @@ export async function POST(request: NextRequest) {
       case "removeFromList": {
         if (!listId) throw new ApiError(400, "Indica de qué lista quieres quitarlos.");
 
-        const { count } = await prisma.listMembership.deleteMany({
-          where: { listId, contactId: { in: ids } },
-        });
-        return { affected: count };
+        return { affected: await removeMemberships({ listId, contactId: { in: ids } }) };
       }
     }
   });

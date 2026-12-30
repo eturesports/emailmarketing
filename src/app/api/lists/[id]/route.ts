@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
 import { CAMPAIGN_STATUS } from "@/lib/constants";
 import { deleteContacts } from "@/lib/suppression";
+import { addToList, removeMemberships } from "@/lib/list-membership";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, isAdmin, requireApiUser } from "@/lib/auth";
@@ -19,7 +20,7 @@ const updateSchema = z.object({
 });
 
 const membersSchema = z.object({
-  add: z.array(z.string()).optional(),
+  add: z.array(z.string()).max(1000).optional(),
   remove: z.array(z.string()).optional(),
 });
 
@@ -56,33 +57,10 @@ export async function POST(request: NextRequest, { params }: Params) {
     if (!parsed.success) throw new ApiError(400, "Datos no válidos.");
 
     const { add = [], remove = [] } = parsed.data;
-    let added = 0;
+    const { added, optedOut } = await addToList(id, add);
+    const removed = remove.length > 0 ? await removeMemberships({ listId: id, contactId: { in: remove } }) : 0;
 
-    if (add.length > 0) {
-      const existing = await prisma.listMembership.findMany({
-        where: { listId: id, contactId: { in: add } },
-        select: { contactId: true },
-      });
-      const known = new Set(existing.map((entry) => entry.contactId));
-      const missing = add.filter((contactId) => !known.has(contactId));
-
-      if (missing.length > 0) {
-        await prisma.listMembership.createMany({
-          data: missing.map((contactId) => ({ listId: id, contactId })),
-        });
-      }
-      added = missing.length;
-    }
-
-    let removed = 0;
-    if (remove.length > 0) {
-      const result = await prisma.listMembership.deleteMany({
-        where: { listId: id, contactId: { in: remove } },
-      });
-      removed = result.count;
-    }
-
-    return { added, removed };
+    return { added, optedOut, removed };
   });
 }
 

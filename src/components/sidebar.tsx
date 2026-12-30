@@ -45,6 +45,7 @@ export const NAV: readonly NavItem[] = [
   { href: "/campanas", label: "Campañas", icon: IconMail },
   { href: "/plantillas", label: "Plantillas", icon: IconTemplate },
   { href: "/contactos", label: "Contactos", icon: IconUsers },
+  { href: "/listas", label: "Listas", icon: IconList },
   { href: "/empresas", label: "Empresas", icon: IconBuilding },
   { href: "/analiticas", label: "Analíticas", icon: IconChart, group: "Productos" },
   { href: "/calentamiento", label: "Calentamiento", icon: IconFlame },
@@ -56,7 +57,6 @@ export const NAV: readonly NavItem[] = [
   { href: "/eventos", label: "Eventos", icon: IconBolt, more: true },
   { href: "/herramientas", label: "Herramientas", icon: IconTool, more: true },
   { href: "/ajustes", label: "Cuenta", icon: IconSettings, group: "Cuenta" },
-  { href: "/listas", label: "Listas", icon: IconList, hidden: true },
   { href: "/bajas", label: "Bajas", icon: IconUsers, hidden: true },
   { href: "/rebotes", label: "Rebotes", icon: IconUsers, hidden: true },
   { href: "/bloqueados", label: "Bloqueados", icon: IconShield, hidden: true },
@@ -64,7 +64,7 @@ export const NAV: readonly NavItem[] = [
 ];
 
 /** Pantallas que cuelgan de Contactos: lo mantienen marcado en el menú. */
-const UNDER_CONTACTS = ["/listas", "/bajas", "/rebotes", "/bloqueados", "/importar"];
+const UNDER_CONTACTS = ["/bajas", "/rebotes", "/bloqueados", "/importar"];
 
 /** El menú de comandos escucha este evento en `window` para abrirse. */
 export const COMMAND_MENU_EVENT = "eture:command-menu";

@@ -550,3 +550,20 @@ test("la frase propia del pie sustituye a la habitual solo en su marca, y la baj
     await prisma.setting.delete({ where: { key: "mail.reason.ERST" } });
   }
 });
+
+test("los envíos salen al azar, sin repetir ni saltarse a nadie entre pasadas", async () => {
+  const { campaign, contacts } = await createCampaign(150, { sendRatePerHour: 60 });
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  const first = resend.delivered();
+  assert.ok(first.length > 0 && first.length < 150);
+  assert.notDeepEqual(first, contacts.slice(0, first.length).map((contact) => contact.email));
+
+  // Rehacer la cola a mitad no reordena ni duplica.
+  await buildQueue(campaign.id);
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { sendRatePerHour: 20_000 } });
+  await processCampaign(campaign.id);
+  assert.equal(resend.delivered().length, 150);
+  assert.deepEqual(new Set(resend.delivered()), new Set(contacts.map((contact) => contact.email)));
+});

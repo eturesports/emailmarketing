@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
-import { ContactTabs } from "@/components/contact-tabs";
 import { ListsManager } from "@/components/lists-manager";
 
 export const metadata: Metadata = { title: "Listas" };
@@ -20,11 +19,9 @@ export default async function ListsPage() {
   return (
     <>
       <PageHeader
-        title="Contactos"
-        description="Agrupa contactos para segmentar tus campañas: prensa, patrocinadores, comunidad…"
+        title="Listas"
+        description="Agrupa contactos para elegir a quién llega cada campaña. Abre una lista para añadir o quitar contactos."
       />
-      <ContactTabs current="listas" />
-
       <ListsManager
         canDeleteContacts={isAdmin(user)}
         lists={lists.map((list) => ({

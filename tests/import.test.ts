@@ -12,7 +12,7 @@ import { parseContactKind } from "../src/lib/contact-kind";
 import { buildQueue, processCampaign } from "../src/lib/sender";
 import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
-import { LIST_OPTED_OUT, listMemberWhere, listUnsubscribed, rejoinList, setContactLists } from "../src/lib/list-membership";
+import { addToList, LIST_OPTED_OUT, listMemberWhere, listUnsubscribed, rejoinList, removeMemberships, setContactLists } from "../src/lib/list-membership";
 import { syncCompanies } from "../src/lib/company";
 import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByToken, unsubscribeFromLists } from "../src/lib/unsubscribe";
 
@@ -512,4 +512,23 @@ test("baja de una lista: consta en Bajas, no se pierde por descuido y se deshace
   assert.deepEqual((await listUnsubscribed(0, 30)).rows.map((row) => row.id), [second.id]);
   await buildQueue(campaign.id);
   assert.deepEqual(await prisma.recipient.findMany({ where: { campaignId: campaign.id }, select: { contactId: true } }), [{ contactId: first.id }]);
+});
+
+test("quitar de una lista y volver a añadir conserva la baja", async () => {
+  const { campaign, list } = await createCampaign(2);
+  const [first, second] = await prisma.contact.findMany({ where: { memberships: { some: { listId: list.id } } }, orderBy: { email: "asc" } });
+  await unsubscribeFromLists(first.unsubscribeToken, campaign.id);
+
+  assert.equal(await removeMemberships({ listId: list.id }), 2);
+  assert.deepEqual(await addToList(list.id, [first.id, second.id]), { added: 2, optedOut: 1 });
+  assert.deepEqual(await addToList(list.id, [first.id, second.id]), { added: 0, optedOut: 0 });
+  assert.equal((await listChoiceFor(first.id, campaign.id)).optedOut, 1);
+
+  await buildQueue(campaign.id);
+  assert.deepEqual(await prisma.recipient.findMany({ where: { campaignId: campaign.id }, select: { contactId: true } }), [{ contactId: second.id }]);
+
+  // Una vez levantada a mano, quitar y añadir ya no la resucita.
+  assert.equal(await rejoinList(first.id, list.id), true);
+  await removeMemberships({ listId: list.id, contactId: first.id });
+  assert.deepEqual(await addToList(list.id, [first.id]), { added: 1, optedOut: 0 });
 });

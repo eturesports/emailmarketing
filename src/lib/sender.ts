@@ -435,7 +435,7 @@ async function processLocked(campaignId: string, batchSize: number, deadline: nu
     },
     // Los envíos iniciales primero: un seguimiento nunca debe adelantar al
     // mensaje que lo origina.
-    orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+    orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { sendOrder: "asc" }, { id: "asc" }],
     take: limit,
   })) as QueuedMessage[];
 

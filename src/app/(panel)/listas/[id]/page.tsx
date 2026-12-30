@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { ListActions } from "@/components/list-actions";
 import { Button, Card, CardHeader, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
+import { AddToList } from "@/components/add-to-list";
 import { ListMembers } from "@/components/list-members";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
 import { CONTACT_STATUS } from "@/lib/constants";
@@ -129,6 +130,8 @@ export default async function ListDetailPage({
         </Card>
       </div>
 
+      <AddToList listId={list.id} />
+
       <Card>
         <CardHeader
           title="Contactos de la lista"
@@ -174,7 +177,7 @@ export default async function ListDetailPage({
           <EmptyState
             icon={<IconUsers size={28} />}
             title="La lista está vacía"
-            description="Añade contactos desde la pantalla de contactos o importando un CSV directamente a esta lista."
+            description="Búscalos arriba para añadirlos, o importa un CSV directamente a esta lista."
             action={
               <Link href="/importar" className="text-sm text-brand hover:underline">
                 Importar contactos →

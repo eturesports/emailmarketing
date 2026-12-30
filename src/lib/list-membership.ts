@@ -14,12 +14,43 @@ export async function rejoinList(contactId: string, listId: string): Promise<boo
   return count > 0;
 }
 
-/** Deja al contacto en esas listas, sin tocar aquellas en las que ya estaba: así no se pierden sus bajas. */
+/**
+ * Añade contactos a una lista. Quien ya estaba se queda como estaba, y quien la
+ * dejó y salió de ella vuelve a entrar de baja: sólo `rejoinList` la levanta.
+ */
+export async function addToList(listId: string, contactIds: string[]): Promise<{ added: number; optedOut: number }> {
+  if (contactIds.length === 0) return { added: 0, optedOut: 0 };
+  return prisma.$transaction(async (tx) => {
+    const where = { listId, contactId: { in: contactIds } };
+    const remembered = new Map((await tx.listOptOut.findMany({ where })).map((row) => [row.contactId, row.optedOutAt]));
+    const { count } = await tx.listMembership.createMany({
+      data: contactIds.map((contactId) => ({ listId, contactId, optedOutAt: remembered.get(contactId) ?? null })),
+      skipDuplicates: true,
+    });
+    if (remembered.size > 0) await tx.listOptOut.deleteMany({ where });
+    return { added: count, optedOut: remembered.size };
+  });
+}
+
+/** Quita de sus listas a quien cumpla el filtro, recordando las bajas. */
+export async function removeMemberships(where: Prisma.ListMembershipWhereInput): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    const optedOut = await tx.listMembership.findMany({
+      where: { AND: [where, { optedOutAt: { not: null } }] },
+      select: { listId: true, contactId: true, optedOutAt: true },
+    });
+    if (optedOut.length > 0) {
+      await tx.listOptOut.createMany({ data: optedOut.map((row) => ({ ...row, optedOutAt: row.optedOutAt! })), skipDuplicates: true });
+    }
+    const { count } = await tx.listMembership.deleteMany({ where });
+    return count;
+  });
+}
+
+/** Deja al contacto en esas listas, sin tocar aquellas en las que ya estaba. */
 export async function setContactLists(contactId: string, listIds: string[]): Promise<void> {
-  await prisma.$transaction([
-    prisma.listMembership.deleteMany({ where: { contactId, listId: { notIn: listIds } } }),
-    prisma.listMembership.createMany({ data: listIds.map((listId) => ({ listId, contactId })), skipDuplicates: true }),
-  ]);
+  await removeMemberships({ contactId, listId: { notIn: listIds } });
+  for (const listId of listIds) await addToList(listId, [contactId]);
 }
 
 export type UnsubscribedRow = {

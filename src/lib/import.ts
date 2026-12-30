@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { addToList } from "./list-membership";
 import { syncCompanies } from "./company";
 import { contactKindLabel, isContactKind, parseContactKind } from "./contact-kind";
 import { CONTACT_STATUS } from "./constants";
@@ -177,7 +178,7 @@ export async function runImport(options: ImportOptions): Promise<ImportResult> {
             ...(retired ? retiredFields(retired) : {}),
           },
         });
-        await linkToLists(created.id, listIds);
+        await linkToLists(created.id, listIds, true);
         if (!hasConsent(created)) withoutConsent += 1;
         imported += 1;
       }
@@ -262,13 +263,16 @@ function safeParse(raw: string): Record<string, string> {
   }
 }
 
-async function linkToLists(contactId: string, listIds: string[]): Promise<void> {
+async function linkToLists(contactId: string, listIds: string[], isNew = false): Promise<void> {
   if (listIds.length === 0) return;
 
-  await prisma.listMembership.createMany({
-    data: listIds.map((listId) => ({ listId, contactId })),
-    skipDuplicates: true,
-  });
+  // Quien dejó una de estas listas y salió de ella entra de baja. Se mira antes
+  // para no abrir una transacción por fila: una importación trae miles.
+  if (!isNew && (await prisma.listOptOut.count({ where: { contactId, listId: { in: listIds } } })) > 0) {
+    for (const listId of listIds) await addToList(listId, [contactId]);
+    return;
+  }
+  await prisma.listMembership.createMany({ data: listIds.map((listId) => ({ listId, contactId })), skipDuplicates: true });
 }
 
 /** Genera un CSV de ejemplo para descargar desde la pantalla de importación. */

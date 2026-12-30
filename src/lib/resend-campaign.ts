@@ -196,7 +196,7 @@ export async function processResendCampaign(
       include: { contact: true, step: true, root: { select: { id: true, gmailThreadId: true } } },
       // Los envíos iniciales primero: un seguimiento nunca adelanta a otro contacto
       // que todavía espera su primer correo.
-      orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+      orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { sendOrder: "asc" }, { id: "asc" }],
       take: Math.min(allowance, room, RESEND_BATCH_SIZE),
     })) as QueuedMessage[];
     if (pending.length === 0) break;
