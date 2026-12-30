@@ -8,6 +8,7 @@ import { Card, EmptyState, LinkButton, PageHeader, ProgressBar, StatusBadge } fr
 import { IconMail, IconPlus } from "@/components/icons";
 import { CAMPAIGN_STATUS, CAMPAIGN_STATUS_LABELS, type CampaignStatus } from "@/lib/constants";
 import { formatNumber, formatPercent, formatRelative, rate } from "@/lib/utils";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata: Metadata = { title: "Campañas" };
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <LiveRefresh />
       <PageHeader
         title="Campañas"
         description="Crea, programa y sigue los envíos de Eture."

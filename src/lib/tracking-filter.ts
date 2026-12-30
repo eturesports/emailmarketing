@@ -77,3 +77,9 @@ export function countsAsHuman(
   if (secondsSinceSent !== null && secondsSinceSent < STRICT_SCAN_SECONDS) return false;
   return true;
 }
+
+/** Deja en el registro del servidor lo que no se cuenta, para poder explicar una apertura que falta. */
+export function logDiscarded(kind: "open" | "click", recipientId: string, reason: string, userAgent: string | null, secondsSinceSent: number | null): void {
+  const seconds = secondsSinceSent === null ? "?" : Math.round(secondsSinceSent);
+  console.info(`[track/${kind}] descartado (${reason}) ${recipientId} a los ${seconds} s: ${userAgent?.slice(0, 200) ?? "sin identificar"}`);
+}

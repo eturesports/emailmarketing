@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/utils";
 import { Badge, Card, EmptyState, LinkButton, PageHeader, Table, Td, Th } from "@/components/ui";
 import { LinkTabs, Pager } from "@/components/charts";
 import { IconBolt, IconDownload } from "@/components/icons";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata: Metadata = { title: "Eventos" };
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
+      <LiveRefresh />
       <PageHeader
         title="Eventos"
         description="El registro completo, en orden: cada apertura, clic, baja, rebote y error."

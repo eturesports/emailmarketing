@@ -7,6 +7,7 @@ import { formatRelative, truncate } from "@/lib/utils";
 import { Badge, Card, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui";
 import { LinkTabs, Pager } from "@/components/charts";
 import { IconActivity } from "@/components/icons";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata: Metadata = { title: "Actividad" };
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
+      <LiveRefresh />
       <PageHeader title="Actividad" description="Quién ha abierto, pulsado o se ha dado de baja, empezando por lo más reciente." />
       <LinkTabs current={tab} tabs={ACTIVITY_TABS.map((entry) => ({ key: entry.key, label: entry.label, href: `/actividad?ver=${entry.key}` }))} />
 
