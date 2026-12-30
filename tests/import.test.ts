@@ -554,6 +554,7 @@ test("separar una lista: deja fuera bajas, rebotes y a quien ya recibió la camp
   await prisma.contact.update({ where: { id: contacts[1].id }, data: { status: "BOUNCED" } });
   await unsubscribeFromLists(contacts[2].unsubscribeToken, campaign.id);
 
+  await prisma.contact.update({ where: { id: contacts[4].id }, data: { verification: "INVALID" } });
   const split = await splitList(list.id);
   assert.deepEqual([split.total, split.retired, split.alreadySent], [7, 2, 1]);
   assert.deepEqual(split.groups.map((group) => [group.kind, group.total, group.available.length]), [["PERSONAL", 4, 1], ["TYPO", 1, 1], ["EDUCATION", 1, 1], ["OTHER", 1, 1]]);

@@ -5,7 +5,7 @@ import { ApiError, isAdmin, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { setContactLists } from "@/lib/list-membership";
 import { isValidEmail, normalizeEmail } from "@/lib/utils";
-import { CONTACT_STATUS } from "@/lib/constants";
+import { CONTACT_STATUS, VERIFICATION } from "@/lib/constants";
 import { deleteContacts, isRetired, suppress, suppressionFor } from "@/lib/suppression";
 import { parseConsentDate } from "@/lib/consent";
 import { syncCompanies } from "@/lib/company";
@@ -152,6 +152,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         ...fields,
         ...(consentAt !== undefined ? { consentAt: consentDate } : {}),
         ...(email !== undefined ? { email: normalizeEmail(email) } : {}),
+        // Lo que se comprobó era la dirección antigua.
+        ...(email !== undefined && normalizeEmail(email) !== contact.email
+          ? { verification: VERIFICATION.UNKNOWN, verificationReason: null, verifiedAt: null }
+          : {}),
         ...(customFields ? { customFields: JSON.stringify(customFields) } : {}),
         ...(status && status !== contact.status
           ? {

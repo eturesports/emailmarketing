@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { canReceive } from "./consent";
-import { RECIPIENT_STATUS } from "./constants";
+import { CONTACT_STATUS, RECIPIENT_STATUS } from "./constants";
 import { classifyEmail, type EmailKind } from "./email-kind";
 
 export type SplitRow = { id: string; email: string; suggestion: string | null; reason: string | null };
@@ -9,7 +9,7 @@ export type SplitGroup = {
   kind: EmailKind;
   /** Todos los de la lista con ese tipo de dirección. */
   total: number;
-  /** Los que aún pueden recibir y no han recibido ya una campaña de esta lista. */
+  /** Los que siguen suscritos y no han recibido ya una campaña de esta lista. */
   available: SplitRow[];
   /** De dónde consta el permiso, de más a menos. */
   sources: { source: string; count: number }[];
@@ -57,7 +57,10 @@ export async function splitList(listId: string): Promise<ListSplit> {
     group.total += 1;
     group.sources.set(source, (group.sources.get(source) ?? 0) + 1);
 
-    if (optedOutAt || !canReceive(contact)) retired += 1;
+    // Los mal escritos se enseñan aunque la verificación ya los diera por no
+    // válidos: están para corregirlos. Mientras tanto no reciben nada.
+    const usable = kind === "TYPO" ? contact.status === CONTACT_STATUS.SUBSCRIBED : canReceive(contact);
+    if (optedOutAt || !usable) retired += 1;
     else if (received.has(contact.id)) alreadySent += 1;
     else group.available.push({ id: contact.id, email: contact.email, suggestion, reason });
   }
