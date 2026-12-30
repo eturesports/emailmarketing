@@ -85,7 +85,7 @@ export default async function ContactsPage({
           hasConsent: hasConsent(contact),
           verification: contact.verification,
           verificationReason: contact.verificationReason,
-          verifiedByKickbox: contact.verificationSource === "KICKBOX",
+          mailbox: contact.mailboxResult,
           createdAt: contact.createdAt.toISOString(),
           lists: contact.memberships.map((membership) => membership.list),
         }))}

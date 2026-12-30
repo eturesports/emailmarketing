@@ -4,7 +4,7 @@ import { decodeClickTarget, verifyUrlSignature } from "@/lib/tracking";
 import { EVENT_TYPE } from "@/lib/constants";
 import { hashIp } from "@/lib/crypto";
 import { getTrackingMode } from "@/lib/settings";
-import { BURST_SECONDS, TRACKING_MODE, countsAsHuman } from "@/lib/tracking-filter";
+import { BURST_SECONDS, TRACKING_MODE, countsAsHuman, logDiscarded } from "@/lib/tracking-filter";
 import { absoluteUrl } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +52,10 @@ async function recordClick(trackingId: string, url: string, request: NextRequest
   const sinceSent = recipient.sentAt ? (Date.now() - recipient.sentAt.getTime()) / 1000 : null;
   // Lo que hacen los filtros de correo no es una persona leyendo (ver lib/tracking-filter.ts).
   const mode = await getTrackingMode();
-  if (!countsAsHuman(mode, userAgent, sinceSent)) return;
+  if (!countsAsHuman(mode, userAgent, sinceSent, recipient.firstOpenedAt !== null)) {
+    logDiscarded("click", recipient.id, "filtro", userAgent, sinceSent);
+    return;
+  }
 
   // Un filtro que revisa el correo más tarde pulsa todos sus enlaces seguidos.
   if (mode !== TRACKING_MODE.ALL) {
@@ -65,7 +68,10 @@ async function recordClick(trackingId: string, url: string, request: NextRequest
       },
       select: { id: true },
     });
-    if (burst) return;
+    if (burst) {
+      logDiscarded("click", recipient.id, "ráfaga", userAgent, sinceSent);
+      return;
+    }
   }
 
   const isFirstClick = recipient.firstClickedAt === null;

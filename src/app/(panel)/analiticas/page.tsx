@@ -8,6 +8,7 @@ import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui";
 import { LineChart } from "@/components/charts";
 import { AutoSelect } from "@/components/auto-select";
 import { IconChart } from "@/components/icons";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata: Metadata = { title: "Analíticas" };
 export const dynamic = "force-dynamic";
@@ -55,6 +56,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <LiveRefresh />
       <PageHeader title="Analíticas" description={`Resultados de los correos enviados del ${labels[0]} al ${labels[1]}.`} />
       <form action="/analiticas" className="mb-6 grid gap-2 sm:grid-cols-3">
         <AutoSelect name="rango" defaultValue={range.key} aria-label="Periodo">

@@ -8,6 +8,7 @@ const HALF_HOURS = Array.from({ length: 49 }, (_, index) => index / 2);
 
 /** La espera entre un correo y el siguiente, y los correos por hora que supone. */
 export const PACES = [
+  { rate: 20, label: "3 minutos" },
   { rate: 60, label: "1 minuto" },
   { rate: 150, label: "24 segundos" },
   { rate: 300, label: "12 segundos" },
@@ -64,10 +65,10 @@ export function AutopilotEditor({
         <div className="mb-2 flex items-baseline justify-between gap-3">
           <legend className="float-left text-sm text-ink-muted">Enviar solo en</legend>
           <span className="flex gap-3 text-xs">
-            <button type="button" className="tap text-brand hover:underline" onClick={() => onChange({ ...defaultAutopilot(), maxPerDay: autopilot.maxPerDay })}>
+            <button type="button" className="tap text-brand hover:underline" onClick={() => onChange({ ...defaultAutopilot(), maxPerDay: autopilot.maxPerDay, strictStop: autopilot.strictStop, checkMailbox: autopilot.checkMailbox })}>
               Horario de oficina
             </button>
-            <button type="button" className="tap text-brand hover:underline" onClick={() => onChange({ ...allDayAutopilot(), timezone: autopilot.timezone, maxPerDay: autopilot.maxPerDay })}>
+            <button type="button" className="tap text-brand hover:underline" onClick={() => onChange({ ...allDayAutopilot(), timezone: autopilot.timezone, maxPerDay: autopilot.maxPerDay, strictStop: autopilot.strictStop, checkMailbox: autopilot.checkMailbox })}>
               A cualquier hora
             </button>
           </span>
@@ -181,6 +182,29 @@ export function AutopilotEditor({
                 ))}
               </select>
             </div>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-brand"
+                checked={autopilot.strictStop ?? false}
+                onChange={(event) => patch({ strictStop: event.target.checked })}
+              />
+              Parar con la primera queja de spam o si rebota más del 3 % (envíos por Resend)
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-brand"
+                checked={autopilot.checkMailbox ?? false}
+                onChange={(event) => patch({ checkMailbox: event.target.checked })}
+              />
+              <span>
+                Comprobar que cada buzón existe antes de enviar
+                <span className="block text-xs text-ink-faint">
+                  Usa un crédito de Kickbox por dirección nueva. Los que no existen y los dudosos no reciben el correo. Necesita la clave en Ajustes. Solo en envíos por Resend.
+                </span>
+              </span>
+            </label>
             <p className="text-xs text-ink-faint">Son {formatNumber(ratePerHour)} correos por hora, entre todas las cuentas de la campaña.</p>
           </div>
         </section>

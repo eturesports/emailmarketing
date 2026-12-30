@@ -46,7 +46,8 @@ export type ContactRow = {
   hasConsent: boolean;
   verification: string;
   verificationReason: string | null;
-  verifiedByKickbox: boolean;
+  /** Lo que dijo Kickbox de su buzón: EXISTS, MISSING o DOUBTFUL. Null si no se ha comprobado. */
+  mailbox: string | null;
   createdAt: string;
   lists: Array<{ id: string; name: string; color: string }>;
 };
@@ -503,14 +504,10 @@ export function ContactsTable({
                             <span className="block truncate text-xs text-ink-faint">{contact.email}</span>
                           ) : null}
                         </Link>
-                        {contact.verifiedByKickbox ? (
-                          <span title={contact.verificationReason ?? undefined} className="mt-1 inline-block">
-                            <Badge tone={contact.verification === "VALID" ? "success" : contact.verification === "RISKY" ? "warning" : "danger"}>
-                              {contact.verification === "VALID"
-                                ? "Verificado con Kickbox"
-                                : contact.verification === "RISKY"
-                                  ? "Kickbox: dudosa"
-                                  : "Kickbox: no existe"}
+                        {contact.mailbox ? (
+                          <span title={contact.mailbox === "EXISTS" ? "Kickbox confirma que el buzón existe" : (contact.verificationReason ?? undefined)} className="mt-1 inline-block">
+                            <Badge tone={contact.mailbox === "EXISTS" ? "success" : contact.mailbox === "DOUBTFUL" ? "warning" : "danger"}>
+                              {contact.mailbox === "EXISTS" ? "Verificado con Kickbox" : contact.mailbox === "DOUBTFUL" ? "Kickbox: dudoso" : "Kickbox: no existe"}
                             </Badge>
                           </span>
                         ) : null}

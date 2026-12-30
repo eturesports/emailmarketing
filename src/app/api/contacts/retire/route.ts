@@ -12,7 +12,9 @@ const schema = z.object({
   action: z.enum(["preview", "lists", "delete", "kickbox"]),
   /** Texto pegado: una dirección por línea, o un CSV; se extraen las direcciones. */
   text: z.string().max(2_000_000).optional(),
-  source: z.enum(["invalid", "bounced"]).optional(),
+  source: z.enum(["invalid", "bounced", "missing"]).optional(),
+  /** Con `missing`: solo los de esta lista. */
+  listId: z.string().optional(),
 });
 
 const EMAIL = /[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -22,7 +24,7 @@ export async function POST(request: NextRequest) {
   return handleApi(async () => {
     const parsed = schema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) throw new ApiError(400, "Petición no válida.");
-    const { action, text, source } = parsed.data;
+    const { action, text, source, listId } = parsed.data;
 
     // Borrar contactos es cosa de quien administra; quitar de listas, de cualquiera.
     if (action === "delete") await requireApiAdmin();
@@ -35,6 +37,7 @@ export async function POST(request: NextRequest) {
       return { mode: "kickbox", ...(await applyKickboxResults(kickbox, action === "kickbox")) };
     }
 
+    if (source === "missing") return retireAddresses({ source, listId }, action);
     if (source) return retireAddresses({ source }, action);
 
     const emails = text?.match(EMAIL) ?? [];

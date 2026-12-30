@@ -1,23 +1,23 @@
 import Papa from "papaparse";
 import { prisma } from "./db";
-import { VERIFICATION, VERIFIED_BY_KICKBOX, type Verification } from "./constants";
+import { MAILBOX, VERIFICATION, type Mailbox, type Verification } from "./constants";
 import { isValidEmail, normalizeEmail } from "./utils";
 
 /**
  * Resultados de Kickbox.
  *
- * La app no llama a Kickbox: se carga el CSV que Kickbox deja descargar tras
- * comprobar una lista. De cada fila interesan la dirección, el resultado
+ * Además de preguntar a Kickbox al enviar (lib/mailbox.ts), se puede cargar el
+ * CSV que Kickbox deja descargar tras comprobar una lista en su web. De cada fila interesan la dirección, el resultado
  * (`deliverable`, `undeliverable`, `risky`, `unknown`) y el motivo.
  */
 
-export type KickboxRow = { email: string; verification: Verification; reason: string };
+export type KickboxRow = { email: string; mailbox: Mailbox; verification: Verification; reason: string };
 
-const RESULTS: Record<string, { verification: Verification; label: string }> = {
-  deliverable: { verification: VERIFICATION.VALID, label: "existe y recibe correo" },
-  undeliverable: { verification: VERIFICATION.INVALID, label: "no existe" },
-  risky: { verification: VERIFICATION.RISKY, label: "dudosa" },
-  unknown: { verification: VERIFICATION.RISKY, label: "no se ha podido comprobar" },
+const RESULTS: Record<string, { mailbox: Mailbox; verification: Verification; label: string }> = {
+  deliverable: { mailbox: MAILBOX.EXISTS, verification: VERIFICATION.VALID, label: "existe y recibe correo" },
+  undeliverable: { mailbox: MAILBOX.MISSING, verification: VERIFICATION.INVALID, label: "no existe" },
+  risky: { mailbox: MAILBOX.DOUBTFUL, verification: VERIFICATION.RISKY, label: "dudosa" },
+  unknown: { mailbox: MAILBOX.DOUBTFUL, verification: VERIFICATION.RISKY, label: "no se ha podido comprobar" },
 };
 
 const REASONS: Record<string, string> = {
@@ -57,6 +57,7 @@ export function parseKickboxResults(text: string): KickboxRow[] | null {
     const reason = reasonAt >= 0 ? String(row[reasonAt] ?? "").trim().toLowerCase() : "";
     found.set(email, {
       email,
+      mailbox: result.mailbox,
       verification: result.verification,
       reason: `Kickbox: ${result.label}${REASONS[reason] ? ` (${REASONS[reason]})` : ""}`,
     });
@@ -104,7 +105,9 @@ export async function applyKickboxResults(rows: KickboxRow[], save: boolean): Pr
         data: {
           verification: group[0].verification,
           verificationReason: group[0].reason,
-          verificationSource: VERIFIED_BY_KICKBOX,
+          // El mismo sitio donde lo guarda la comprobación al enviar: no se paga otra vez.
+          mailboxResult: group[0].mailbox,
+          mailboxCheckedAt: now,
           verifiedAt: now,
         },
       }),

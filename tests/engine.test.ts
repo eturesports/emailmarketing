@@ -11,9 +11,10 @@ import { applyKickboxResults, parseKickboxResults } from "../src/lib/kickbox";
 import { hostInlineImages } from "../src/lib/mail-images";
 import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
-import { setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
+import { setKickboxApiKey, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
+import { checkListMailboxes, createListOfExisting, listMailboxSummary } from "../src/lib/mailbox";
 import { withWorkerLock } from "../src/lib/lock";
-import { getSafetyStatus } from "../src/lib/safety";
+import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
 beforeEach(reset);
 after(() => prisma.$disconnect());
@@ -243,11 +244,14 @@ test("Kickbox: el CSV etiqueta a los comprobados y los inexistentes se pueden qu
 
   const after = await prisma.contact.findMany({ where: { id: { in: contacts.map(({ id }) => id) } }, orderBy: { email: "asc" } });
   const of = (index: number) => after.find((contact) => contact.id === contacts[index].id)!;
-  assert.equal(of(0).verificationSource, "KICKBOX");
+  assert.equal(of(0).mailboxResult, "EXISTS");
+  assert.ok(of(0).mailboxCheckedAt, "queda como comprobado: al enviar no se vuelve a pagar");
   assert.equal(of(0).verification, "VALID");
+  assert.equal(of(1).mailboxResult, "MISSING");
+  assert.equal(of(2).mailboxResult, "DOUBTFUL");
   assert.equal(of(1).verification, "INVALID");
   assert.match(of(1).verificationReason ?? "", /Kickbox: no existe/);
-  assert.equal(of(3).verificationSource, null, "el que no venía en el fichero no se toca");
+  assert.equal(of(3).mailboxResult, null, "el que no venía en el fichero no se toca");
 
   assert.deepEqual(await retireAddresses({ source: "invalid" }, "preview"), { given: 0, contacts: 1, inLists: 1, removed: 0, deleted: 0 });
   assert.equal((await retireAddresses({ source: "invalid" }, "lists")).removed, 1);
@@ -255,6 +259,13 @@ test("Kickbox: el CSV etiqueta a los comprobados y los inexistentes se pueden qu
   assert.equal((await retireAddresses({ source: "invalid" }, "delete")).deleted, 1);
   assert.equal(await prisma.contact.count({ where: { id: contacts[1].id } }), 0);
   assert.equal((await prisma.suppression.findUniqueOrThrow({ where: { email: contacts[1].email } })).status, "BOUNCED");
+
+  // Los que Kickbox da por inexistentes en una lista: salen solo de esa.
+  const other = await prisma.contactList.create({ data: { name: "Otra" } });
+  await prisma.contact.update({ where: { id: contacts[2].id }, data: { mailboxResult: "MISSING", memberships: { create: { listId: other.id } } } });
+  assert.equal((await retireAddresses({ source: "missing", listId: list.id }, "preview")).contacts, 1);
+  assert.equal((await retireAddresses({ source: "missing", listId: list.id }, "lists")).removed, 1);
+  assert.equal(await prisma.listMembership.count({ where: { contactId: contacts[2].id } }), 1, "sigue en la otra lista");
 
   // Una lista pegada: se marcan como no válidas, o se borran y quedan bloqueadas aunque no estuvieran en la agenda.
   assert.equal((await retireAddresses({ emails: [contacts[3].email] }, "lists")).removed, 1);
@@ -586,4 +597,193 @@ test("la frase propia del pie sustituye a la habitual solo en su marca, y la baj
   } finally {
     await prisma.setting.delete({ where: { key: "mail.reason.ERST" } });
   }
+});
+
+test("los envíos salen al azar, sin repetir ni saltarse a nadie entre pasadas", async () => {
+  const { campaign, contacts } = await createCampaign(150, { sendRatePerHour: 60 });
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  const first = resend.delivered();
+  assert.ok(first.length > 0 && first.length < 150);
+  assert.notDeepEqual(first, contacts.slice(0, first.length).map((contact) => contact.email));
+
+  // Rehacer la cola a mitad no reordena ni duplica.
+  await buildQueue(campaign.id);
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { sendRatePerHour: 20_000 } });
+  await processCampaign(campaign.id);
+  assert.equal(resend.delivered().length, 150);
+  assert.deepEqual(new Set(resend.delivered()), new Set(contacts.map((contact) => contact.email)));
+});
+
+const byDay = (extra: Record<string, unknown>) => ({
+  autopilot: { timezone: "America/New_York", days: Array.from({ length: 7 }, () => ({ on: true, from: 0, to: 24 })), maxPerDay: 100, ...extra },
+});
+const bounceOf = async (campaignId: string, count: number, type: "email.bounced" | "email.complained" = "email.bounced") => {
+  const rows = await prisma.recipient.findMany({
+    where: { campaignId, status: "SENT", bouncedAt: null, complainedAt: null }, include: { contact: true }, take: count,
+  });
+  for (const { id, contact } of rows) {
+    await handleResendEvent({ type, data: { to: [contact.email], tags: { recipient: id }, bounce: { type: "Permanent" } } } as never);
+  }
+};
+
+test("lotes pequeños: 100 al día como mucho y para sola con más del 3 % de rebotes", async () => {
+  const { campaign } = await createCampaign(250, byDay({ strictStop: true }));
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  await processCampaign(campaign.id);
+  assert.equal(resend.delivered().length, 100);
+
+  // Al día siguiente, con 3 de 100 (justo el 3 %) seguiría; con 4, no. El freno de la cuenta no salta hasta 5.
+  await prisma.recipient.updateMany({ where: { campaignId: campaign.id, status: "SENT" }, data: { sentAt: new Date(Date.now() - 26 * 3_600_000) } });
+  await bounceOf(campaign.id, 3);
+  assert.equal((await getCampaignSafety(await campaignOf(campaign.id))).tripped, false);
+  await bounceOf(campaign.id, 1);
+  await processCampaign(campaign.id);
+  const stopped = await campaignOf(campaign.id);
+  assert.equal(stopped.status, "PAUSED");
+  assert.match(stopped.lastError ?? "", /rebotado 4 de los 100/);
+
+  // Pausada, el proceso automático no la vuelve a poner en marcha.
+  await runQueue();
+  assert.equal(resend.delivered().length, 100);
+
+  await acknowledgeSafety(stopped);
+  assert.equal((await getCampaignSafety(await campaignOf(campaign.id))).tripped, false);
+});
+
+test("lotes pequeños: una sola queja la para, y sin la opción no", async () => {
+  for (const strictStop of [true, false]) {
+    await reset();
+    const { campaign } = await createCampaign(150, byDay({ strictStop }));
+    fakeResend();
+    await buildQueue(campaign.id);
+    await processCampaign(campaign.id);
+    await bounceOf(campaign.id, 1, "email.complained");
+    assert.equal((await getCampaignSafety(await campaignOf(campaign.id))).tripped, strictStop);
+    await processCampaign(campaign.id);
+    assert.equal((await campaignOf(campaign.id)).status, strictStop ? "PAUSED" : "SENDING");
+  }
+});
+
+/** Kickbox de mentira delante del Resend de mentira. Devuelve las direcciones consultadas. */
+function fakeKickbox(answer: (email: string) => Response) {
+  const asked: string[] = [];
+  const resend = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const target = new URL(String(url));
+    if (target.hostname !== "api.kickbox.com") return resend(url, init);
+    const email = target.searchParams.get("email")!;
+    asked.push(email);
+    return answer(email);
+  }) as typeof fetch;
+  return asked;
+}
+
+test("comprobar buzones: fuera los que no existen y los dudosos, sin pagar dos veces", async () => {
+  await setKickboxApiKey("clave");
+  const { campaign, contacts, list } = await createCampaign(12, byDay({ checkMailbox: true, maxPerDay: 5 }));
+  const [missing, risky, unknown] = contacts.map(({ email }) => email);
+  const resend = fakeResend();
+  const asked = fakeKickbox((email) =>
+    json(200, {
+      success: true,
+      result: email === missing ? "undeliverable" : email === risky ? "risky" : email === unknown ? "unknown" : "deliverable",
+      reason: email === missing ? "rejected_email" : "accepted_email",
+    }),
+  );
+  await buildQueue(campaign.id);
+  // Los tres apartados, los primeros de la cola.
+  await prisma.recipient.updateMany({ where: { campaignId: campaign.id, contact: { email: { in: [missing, risky, unknown] } } }, data: { sendOrder: -1 } });
+  await processCampaign(campaign.id);
+
+  // Se envían los 5 del día y sólo se paga por los que hacían falta.
+  assert.equal(resend.delivered().length, 5);
+  assert.equal(asked.length, 8);
+  assert.ok(![missing, risky, unknown].some((email) => resend.delivered().includes(email)));
+  assert.deepEqual(await statuses(campaign.id), { PENDING: 4, SENT: 5, SKIPPED: 3 });
+  const gone = await prisma.contact.findUniqueOrThrow({ where: { email: missing } });
+  assert.deepEqual([gone.mailboxResult, gone.verification, gone.verificationReason], ["MISSING", "INVALID", "El buzón no existe"]);
+
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { autopilot: byDay({ checkMailbox: true }).autopilot as never } });
+  await processCampaign(campaign.id);
+  assert.equal(resend.delivered().length, 9);
+  assert.equal(new Set(asked).size, asked.length);
+  assert.equal(asked.length, 12);
+  assert.equal((await campaignOf(campaign.id)).status, "SENT");
+  assert.ok(list.id);
+});
+
+test("comprobar buzones: si Kickbox falla no sale nada sin comprobar", async () => {
+  const cases: [string | null, () => Response, string, RegExp][] = [
+    [null, () => json(200, {}), "PAUSED", /Falta la clave/],
+    ["clave", () => json(403, { message: "Insufficient balance" }), "PAUSED", /créditos \(Insufficient balance\)/],
+    ["clave", () => json(500, {}), "SENDING", /lo vuelve a intentar solo/],
+    ["clave", () => json(200, { success: true, result: "otra cosa" }), "PAUSED", /no se entiende/],
+  ];
+  for (const [key, answer, status, message] of cases) {
+    await reset();
+    await setKickboxApiKey(key);
+    const { campaign } = await createCampaign(4, byDay({ checkMailbox: true }));
+    const resend = fakeResend();
+    fakeKickbox(answer);
+    await buildQueue(campaign.id);
+    await processCampaign(campaign.id);
+    const after = await campaignOf(campaign.id);
+    assert.equal(resend.delivered().length, 0);
+    assert.equal(after.status, status);
+    assert.match(after.lastError ?? "", message);
+  }
+});
+
+test("comprobar una lista entera: sólo quien puede recibir, por tandas y sin repetir al enviar", async () => {
+  await setKickboxApiKey("clave");
+  const { campaign, contacts, list } = await createCampaign(40, byDay({ checkMailbox: true }));
+  const resend = fakeResend();
+  const missing = contacts[5].email;
+  const asked = fakeKickbox((email) => json(200, { success: true, result: email === missing ? "undeliverable" : "deliverable", reason: "rejected_email" }));
+
+  // Una baja general, una baja de la lista y un rebote no gastan crédito.
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { status: "UNSUBSCRIBED" } });
+  await prisma.contact.update({ where: { id: contacts[1].id }, data: { status: "BOUNCED" } });
+  await prisma.listMembership.updateMany({ where: { contactId: contacts[2].id }, data: { optedOutAt: new Date() } });
+  assert.deepEqual(await listMailboxSummary(list.id), { exists: 0, missing: 0, doubtful: 0, unchecked: 37 });
+
+  await checkListMailboxes(list.id);
+  assert.equal(asked.length, 30);
+  await checkListMailboxes(list.id);
+  await checkListMailboxes(list.id);
+  assert.equal(asked.length, 37);
+  assert.deepEqual(await listMailboxSummary(list.id), { exists: 36, missing: 1, doubtful: 0, unchecked: 0 });
+
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  assert.equal(asked.length, 37);
+  assert.equal(resend.delivered().length, 36);
+
+  // Pasados 90 días hay que volver a comprobar.
+  await prisma.contact.updateMany({ where: { id: contacts[9].id }, data: { mailboxCheckedAt: new Date(Date.now() - 91 * 24 * 3_600_000) } });
+  assert.equal((await listMailboxSummary(list.id)).unchecked, 1);
+});
+
+test("comprobar sólo una parte de la lista y crear otra con los que existen", async () => {
+  await setKickboxApiKey("clave");
+  const { contacts, list } = await createCampaign(20);
+  const { campaign: earlier } = await createCampaign(1);
+  const asked = fakeKickbox((email) => json(200, { success: true, result: email === asked[0] ? "undeliverable" : "deliverable", reason: "rejected_email" }));
+
+  assert.equal(await checkListMailboxes(list.id, 12), 12);
+  assert.equal(new Set(asked).size, 12);
+  assert.ok(asked.every((email) => contacts.some((contact) => contact.email === email)));
+  assert.deepEqual(await listMailboxSummary(list.id), { exists: 11, missing: 1, doubtful: 0, unchecked: 8 });
+
+  // De los 11, uno recibió otra campaña hace poco y otro dejó la lista.
+  const [recent, left] = contacts.filter((contact) => asked.slice(1).includes(contact.email));
+  await prisma.recipient.create({ data: { campaignId: earlier.id, contactId: recent.id, status: "SENT", sentAt: new Date() } });
+  await prisma.listMembership.updateMany({ where: { contactId: left.id }, data: { optedOutAt: new Date() } });
+  const created = await createListOfExisting(list.id, "Comprobados");
+  assert.deepEqual([created.count, created.recent], [9, 1]);
+  assert.deepEqual(await listMailboxSummary(created.id), { exists: 9, missing: 0, doubtful: 0, unchecked: 0 });
 });

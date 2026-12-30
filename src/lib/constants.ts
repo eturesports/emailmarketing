@@ -126,9 +126,19 @@ export const VERIFICATION = {
   INVALID: "INVALID",
 } as const;
 
+/** Lo que dice el servicio externo sobre si el buzón existe. */
+export const MAILBOX = { EXISTS: "EXISTS", MISSING: "MISSING", DOUBTFUL: "DOUBTFUL" } as const;
+export type Mailbox = (typeof MAILBOX)[keyof typeof MAILBOX];
+export const MAILBOX_LABELS: Record<Mailbox | "UNCHECKED", string> = {
+  EXISTS: "Existen",
+  MISSING: "No existen",
+  DOUBTFUL: "Dudosos",
+  UNCHECKED: "Sin comprobar",
+};
+
 export type Verification = (typeof VERIFICATION)[keyof typeof VERIFICATION];
 
-/** Marca de las direcciones cuyo resultado se cargó desde Kickbox. */
+/** Filtro de contactos: los que Kickbox ha comprobado, con cualquier resultado. */
 export const VERIFIED_BY_KICKBOX = "KICKBOX";
 
 export const VERIFICATION_LABELS: Record<Verification, string> = {
@@ -290,6 +300,7 @@ export const SETTING_KEYS = {
   TRACKING_DOMAIN: "tracking.domain",
   TRACKING_VERIFIED_AT: "tracking.verifiedAt",
   TRACKING_MODE: "tracking.mode",
+  KICKBOX_API_KEY: "kickbox.apiKey",
 } as const;
 
 /**

@@ -72,8 +72,6 @@ export async function POST(request: NextRequest) {
         data: {
           verification: result.verification,
           verificationReason: result.reason,
-          // Una comprobación propia posterior sustituye a la de fuera.
-          verificationSource: null,
           verifiedAt: now,
         },
       });

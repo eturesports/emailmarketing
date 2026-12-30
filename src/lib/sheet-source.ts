@@ -10,6 +10,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./db";
+import { addToList, removeMemberships } from "./list-membership";
 import { hasConsent, parseConsentDate } from "./consent";
 import { CONTACT_STATUS } from "./constants";
 import { type ColumnMapping } from "./spreadsheet";
@@ -145,7 +146,7 @@ export async function ensureSheetList(campaignId: string): Promise<string> {
 export async function clearSheetPeople(campaignId: string): Promise<void> {
   const list = await prisma.contactList.findUnique({ where: { sheetCampaignId: campaignId }, select: { id: true } });
   await prisma.sheetRow.deleteMany({ where: { campaignId } });
-  if (list) await prisma.listMembership.deleteMany({ where: { listId: list.id } });
+  if (list) await removeMemberships({ listId: list.id });
 }
 
 /**
@@ -202,7 +203,7 @@ export async function saveSheetPeople(
     where: { email: { in: emails } },
     select: { id: true, status: true, consentSource: true, consentAt: true },
   });
-  await prisma.listMembership.createMany({ data: contacts.map((contact) => ({ listId, contactId: contact.id })), skipDuplicates: true });
+  await addToList(listId, contacts.map((contact) => contact.id));
 
   await prisma.sheetRow.deleteMany({ where: { campaignId, email: { in: emails } } });
   await prisma.sheetRow.createMany({

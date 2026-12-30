@@ -19,7 +19,7 @@ export function contactWhere({ q, status, listId, verification, consent, company
       : {}),
     ...(status ? { status } : {}),
     ...(listId ? { memberships: { some: { listId } } } : {}),
-    ...(verification === VERIFIED_BY_KICKBOX ? { verificationSource: VERIFIED_BY_KICKBOX } : verification ? { verification } : {}),
+    ...(verification === VERIFIED_BY_KICKBOX ? { mailboxResult: { not: null } } : verification ? { verification } : {}),
     ...(companyId ? { companyId } : {}),
     ...(kind === "NONE" ? { kind: null } : kind ? { kind } : {}),
     ...(consent === "si" ? CONSENT_FILTER : {}),
@@ -28,20 +28,23 @@ export function contactWhere({ q, status, listId, verification, consent, company
   };
 }
 
-/** Los contactos de una vista guardada: sus filtros, sin columnas ni orden. */
+/** A quién escribe una vista guardada: sus filtros, sin columnas ni orden. */
 export function viewWhere(query: string): Prisma.ContactWhereInput {
   const params = new URLSearchParams(query);
   const get = (name: string) => params.get(name) ?? undefined;
-  return contactWhere({
+  const listId = get("listId");
+  const where = contactWhere({
     q: get("q"),
     status: get("status"),
-    listId: get("listId"),
+    listId,
     verification: get("verification"),
     consent: get("consent"),
     companyId: get("companyId"),
     kind: get("kind"),
     f: params.getAll("f"),
   });
+  // Un segmento sobre una lista tampoco escribe a quien se dio de baja de ella.
+  return listId ? { ...where, memberships: { some: { listId, optedOutAt: null } } } : where;
 }
 
 /** Una condición a medida, en el idioma de la base de datos. */

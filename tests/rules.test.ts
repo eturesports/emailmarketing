@@ -245,6 +245,13 @@ test("seguimiento: los filtros de correo no cuentan como una persona", async () 
   assert.equal(countsAsHuman("flexible", chrome, 400), true);
   assert.equal(countsAsHuman("flexible", null, 400), true);
   assert.equal(countsAsHuman("flexible", chrome, null), true);
+  const gmail = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
+  const gmailPrefetch = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/42.0.2311.135 Safari/537.36 Edge/12.246 Mozilla/5.0";
+  assert.equal(countsAsHuman("flexible", gmail, 20), true, "abrirlo en Gmail cuenta aunque sea al momento");
+  assert.equal(countsAsHuman("flexible", gmailPrefetch, 20), false, "la carga anticipada de Google no es una apertura");
+  assert.equal(countsAsHuman("strict", gmail, 20), false);
+  assert.equal(countsAsHuman("flexible", chrome, 60, true), true, "pulsar un enlace tras abrirlo cuenta");
+  assert.equal(countsAsHuman("flexible", "Barracuda Sentinel (EE)", 60, true), false);
   assert.equal(countsAsHuman("all", chrome, 2), true);
   assert.equal(countsAsHuman("strict", chrome, 600), false);
   assert.equal(countsAsHuman("strict", chrome, 1200), true);

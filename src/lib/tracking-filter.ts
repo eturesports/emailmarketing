@@ -21,7 +21,7 @@ export const TRACKING_MODE_LABELS: Record<TrackingMode, { title: string; descrip
   flexible: {
     title: "Flexible",
     description:
-      "Descarta los robots conocidos, lo que ocurre en los cinco minutos siguientes al envío y las ráfagas de clics en varios enlaces a la vez: eso lo hacen los filtros de seguridad. Es lo recomendado.",
+      "Descarta los robots conocidos, lo que ocurre en los cinco minutos siguientes al envío (salvo quien lo abre en Gmail, que se reconoce) y las ráfagas de clics en varios enlaces a la vez: eso lo hacen los filtros de seguridad. Es lo recomendado.",
   },
   strict: {
     title: "Estricto",
@@ -45,6 +45,13 @@ const BOTS =
 const SCAN_SECONDS = 300;
 const STRICT_SCAN_SECONDS = 900;
 
+/**
+ * Proxy de imágenes de Gmail: pide el píxel cuando alguien abre el correo, así
+ * que cuenta desde el primer segundo. La carga anticipada que hace Google sin
+ * que nadie lo abra no lleva esta marca (se presenta como «Edge/12.246»).
+ */
+const GMAIL_OPEN = /GoogleImageProxy/i;
+
 /** Dos enlaces distintos pulsados en menos de esto no los pulsa una persona. */
 export const BURST_SECONDS = 10;
 
@@ -52,14 +59,27 @@ export const BURST_SECONDS = 10;
  * ¿Cuenta esta apertura o este clic?
  *
  * @param secondsSinceSent Tiempo desde que salió el correo; null si no se sabe.
+ * @param alreadyOpened Ya consta una apertura suya: un clic justo después de abrir es de la misma persona.
  */
-export function countsAsHuman(mode: TrackingMode, userAgent: string | null, secondsSinceSent: number | null): boolean {
+export function countsAsHuman(
+  mode: TrackingMode,
+  userAgent: string | null,
+  secondsSinceSent: number | null,
+  alreadyOpened = false,
+): boolean {
   if (mode === TRACKING_MODE.ALL) return true;
   if (userAgent && BOTS.test(userAgent)) return false;
+  if (mode === TRACKING_MODE.FLEXIBLE && (alreadyOpened || (userAgent && GMAIL_OPEN.test(userAgent)))) return true;
   if (secondsSinceSent !== null && secondsSinceSent < SCAN_SECONDS) return false;
   if (mode === TRACKING_MODE.FLEXIBLE) return true;
 
   if (!userAgent || userAgent.trim().length < 10) return false;
   if (secondsSinceSent !== null && secondsSinceSent < STRICT_SCAN_SECONDS) return false;
   return true;
+}
+
+/** Deja en el registro del servidor lo que no se cuenta, para poder explicar una apertura que falta. */
+export function logDiscarded(kind: "open" | "click", recipientId: string, reason: string, userAgent: string | null, secondsSinceSent: number | null): void {
+  const seconds = secondsSinceSent === null ? "?" : Math.round(secondsSinceSent);
+  console.info(`[track/${kind}] descartado (${reason}) ${recipientId} a los ${seconds} s: ${userAgent?.slice(0, 200) ?? "sin identificar"}`);
 }

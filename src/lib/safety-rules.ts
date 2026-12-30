@@ -29,3 +29,18 @@ export function judge({ sent, bounced, complained }: SafetyCounts): SafetyVerdic
   }
   return { tripped: false, reason: null };
 }
+
+/** Rebotes sueltos que no bastan para parar un envío pequeño. */
+const STRICT_BOUNCE_MIN = 3;
+
+/** Parada propia de una campaña que sale en lotes pequeños: más estricta que el freno de la cuenta. */
+export function judgeStrict({ sent, bounced, complained }: SafetyCounts): SafetyVerdict {
+  if (complained >= 1) {
+    const who = complained === 1 ? "una persona ha marcado" : `${complained} personas han marcado`;
+    return { tripped: true, reason: `Parada automática: ${who} como spam un correo de esta campaña (${sent} enviados).` };
+  }
+  if (sent > 0 && bounced >= STRICT_BOUNCE_MIN && bounced / sent > BOUNCE_STOP.rate) {
+    return { tripped: true, reason: `Parada automática: han rebotado ${bounced} de los ${sent} correos de esta campaña, más del 3 %.` };
+  }
+  return { tripped: false, reason: null };
+}

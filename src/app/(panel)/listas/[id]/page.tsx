@@ -1,13 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { LiveRefresh } from "@/components/live-refresh";
 import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { ListActions } from "@/components/list-actions";
 import { Button, Card, CardHeader, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
+import { AddToList } from "@/components/add-to-list";
 import { ListMembers } from "@/components/list-members";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
-import { CONTACT_STATUS, CONTACT_STATUS_LABELS, type ContactStatus } from "@/lib/constants";
+import { MailboxCheck } from "@/components/mailbox-check";
+import { RetireButtons } from "@/components/address-remover";
+import { CONTACT_STATUS, MAILBOX_LABELS } from "@/lib/constants";
+import { listMailboxSummary, mailboxMemberWhere } from "@/lib/mailbox";
+import { getKickboxApiKey } from "@/lib/settings";
+import { LIST_OPTED_OUT, LIST_STATES, listMemberWhere, listStateOf } from "@/lib/list-membership";
 import { formatDate, formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Detalle de lista" };
@@ -15,12 +22,14 @@ export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 100;
 
+const STATE_TONES: Record<string, "success" | "warning"> = { [CONTACT_STATUS.SUBSCRIBED]: "success", [LIST_OPTED_OUT]: "warning" };
+
 export default async function ListDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string; q?: string }>;
+  searchParams: Promise<{ page?: string; q?: string; estado?: string; buzon?: string }>;
 }) {
   const user = await requireUser();
   const { id } = await params;
@@ -30,23 +39,14 @@ export default async function ListDetailPage({
   if (!list) notFound();
 
   const search = ((await searchParams).q ?? "").trim();
-  const memberWhere = {
-    listId: id,
-    ...(search
-      ? {
-          contact: {
-            OR: [
-              { email: { contains: search, mode: "insensitive" as const } },
-              { firstName: { contains: search, mode: "insensitive" as const } },
-              { lastName: { contains: search, mode: "insensitive" as const } },
-              { company: { contains: search, mode: "insensitive" as const } },
-            ],
-          },
-        }
-      : {}),
-  };
+  const wanted = (await searchParams).estado ?? "";
+  const state = LIST_STATES.some((entry) => entry.key === wanted) ? wanted : "";
+  const wantedMailbox = (await searchParams).buzon ?? "";
+  const mailbox = wantedMailbox in MAILBOX_LABELS ? (wantedMailbox as keyof typeof MAILBOX_LABELS) : "";
+  const memberWhere = { AND: [listMemberWhere(id, search, state), ...(mailbox ? [mailboxMemberWhere(id, mailbox)] : [])] };
 
-  const [memberships, found, total, subscribed, campaigns] = await Promise.all([
+  const [mailboxes, kickboxKey] = await Promise.all([listMailboxSummary(id), getKickboxApiKey()]);
+  const [memberships, found, total, subscribed, campaigns, stateCounts] = await Promise.all([
     prisma.listMembership.findMany({
       where: memberWhere,
       include: { contact: true },
@@ -62,13 +62,29 @@ export default async function ListDetailPage({
       include: { campaign: { select: { id: true, name: true, status: true, sentCount: true } } },
       take: 10,
     }),
+    // Cuántos hay en cada estado con la búsqueda actual, para los botones del filtro.
+    Promise.all(LIST_STATES.map((entry) => prisma.listMembership.count({ where: listMemberWhere(id, search, entry.key) }))),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(found / PAGE_SIZE));
-  const pageHref = (target: number) => `/listas/${list.id}?page=${target}${search ? `&q=${encodeURIComponent(search)}` : ""}`;
+  const hrefFor = (target: { page?: number; q?: string; estado?: string; buzon?: string }) => {
+    const query = new URLSearchParams();
+    if (target.q) query.set("q", target.q);
+    if (target.estado) query.set("estado", target.estado);
+    if (target.buzon) query.set("buzon", target.buzon);
+    if (target.page && target.page > 1) query.set("page", String(target.page));
+    return `/listas/${list.id}${query.size > 0 ? `?${query}` : ""}`;
+  };
+  const pageHref = (target: number) => hrefFor({ page: target, q: search, estado: state, buzon: mailbox });
+  const stateLabel = LIST_STATES.find((entry) => entry.key === state)?.label;
+  const states = [
+    { key: "", label: "Todos", count: stateCounts.reduce((sum, count) => sum + count, 0) },
+    ...LIST_STATES.map((entry, index) => ({ ...entry, count: stateCounts[index] })).filter((entry) => entry.count > 0 || entry.key === state),
+  ];
 
   return (
     <>
+      <LiveRefresh seconds={20} />
       <Link
         href="/listas"
         className="mb-4 inline-flex items-center gap-1 text-xs text-ink-muted hover:text-brand"
@@ -87,6 +103,9 @@ export default async function ListDetailPage({
           <>
             <LinkButton href={`/contactos?listId=${list.id}`} variant="secondary">
               Ver en contactos
+            </LinkButton>
+            <LinkButton href={`/listas/${list.id}/separar`} variant="secondary">
+              Separar por correo
             </LinkButton>
             <LinkButton href={`/campanas/nueva?listId=${list.id}`}>Enviar campaña</LinkButton>
             <ListActions
@@ -122,33 +141,91 @@ export default async function ListDetailPage({
         </Card>
       </div>
 
+      <AddToList listId={list.id} />
+
+      {mailboxes.missing > 0 ? (
+        <Card className="mb-4 space-y-3 border-danger-soft p-4">
+          <p className="text-sm">
+            <span className="font-medium">
+              Kickbox dice que {formatNumber(mailboxes.missing)} {mailboxes.missing === 1 ? "buzón de esta lista no existe" : "buzones de esta lista no existen"}.
+            </span>{" "}
+            <span className="text-ink-muted">
+              Ya no se les envía. Puedes quitarlos de la lista (siguen en Contactos) o eliminarlos del todo: su dirección queda en Bloqueados.
+            </span>
+          </p>
+          <RetireButtons
+            source={{ source: "missing", listId: list.id }}
+            scope="list"
+            contacts={mailboxes.missing}
+            inLists={mailboxes.missing}
+            canDelete={isAdmin(user)}
+          />
+        </Card>
+      ) : null}
+
+      {total > 0 ? (
+        <MailboxCheck
+          listId={list.id}
+          listName={list.name}
+          connected={kickboxKey !== null}
+          summary={mailboxes}
+          current={mailbox}
+          hrefs={{
+            EXISTS: hrefFor({ buzon: "EXISTS" }),
+            MISSING: hrefFor({ buzon: "MISSING" }),
+            DOUBTFUL: hrefFor({ buzon: "DOUBTFUL" }),
+            UNCHECKED: hrefFor({ buzon: "UNCHECKED" }),
+          }}
+        />
+      ) : null}
+
       <Card>
         <CardHeader
           title="Contactos de la lista"
-          description={`${search ? `${formatNumber(found)} con «${search}». ` : ""}Página ${page} de ${totalPages}. Marca uno o varios para quitarlos de la lista.`}
+          description={`${mailbox ? `Buzones: ${MAILBOX_LABELS[mailbox].toLowerCase()} (${formatNumber(found)}). ` : ""}${search ? `${formatNumber(found)} con «${search}». ` : ""}Página ${page} de ${totalPages}. Marca uno o varios para quitarlos de la lista.`}
         />
         <form action={`/listas/${list.id}`} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3">
           <label htmlFor="list-search" className="sr-only">
             Buscar en la lista
           </label>
+          {state ? <input type="hidden" name="estado" value={state} /> : null}
+          {mailbox ? <input type="hidden" name="buzon" value={mailbox} /> : null}
           <Input id="list-search" name="q" type="search" defaultValue={search} placeholder="Buscar por nombre, correo o universidad" className="min-w-0 flex-1" />
           <Button type="submit" variant="secondary">
             Buscar
           </Button>
           {search ? (
-            <Link href={`/listas/${list.id}`} className="text-sm text-brand hover:underline">
-              Ver todos
+            <Link href={hrefFor({ estado: state, buzon: mailbox })} className="text-sm text-brand hover:underline">
+              Quitar búsqueda
             </Link>
           ) : null}
         </form>
+        {total > 0 ? (
+          <nav aria-label="Filtrar por estado" className="flex flex-wrap gap-2 border-b border-line-soft px-4 py-3">
+            {states.map((entry) => (
+              <Link
+                key={entry.key}
+                href={hrefFor({ q: search, estado: entry.key })}
+                aria-current={entry.key === state ? "true" : undefined}
+                className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                  entry.key === state ? "border-brand bg-brand-tint font-medium text-brand" : "border-line text-ink-muted hover:bg-surface-2"
+                }`}
+              >
+                {entry.label} <span className="tabular-nums">{formatNumber(entry.count)}</span>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
 
-        {memberships.length === 0 && search ? (
-          <p className="px-5 py-8 text-center text-sm text-ink-muted">Nadie en esta lista coincide con «{search}».</p>
+        {memberships.length === 0 && total > 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-ink-muted">
+            Nadie en esta lista{mailbox ? ` está en «${MAILBOX_LABELS[mailbox]}»${search || stateLabel ? " y" : ""}` : ""}{search ? ` coincide con «${search}»` : ""}{stateLabel ? ` ${search ? "y está" : "está"} como «${stateLabel}»` : ""}.
+          </p>
         ) : memberships.length === 0 ? (
           <EmptyState
             icon={<IconUsers size={28} />}
             title="La lista está vacía"
-            description="Añade contactos desde la pantalla de contactos o importando un CSV directamente a esta lista."
+            description="Búscalos arriba para añadirlos, o importa un CSV directamente a esta lista."
             action={
               <Link href="/importar" className="text-sm text-brand hover:underline">
                 Importar contactos →
@@ -158,6 +235,8 @@ export default async function ListDetailPage({
         ) : (
           <>
             <ListMembers
+              // Al cambiar de filtro o página se vacía la selección: nada marcado queda oculto.
+              key={`${state}|${mailbox}|${search}|${page}`}
               listId={list.id}
               listName={list.name}
               members={memberships.map(({ contact, addedAt, optedOutAt }) => ({
@@ -165,13 +244,11 @@ export default async function ListDetailPage({
                 email: contact.email,
                 name: [contact.firstName, contact.lastName].filter(Boolean).join(" "),
                 company: contact.company,
-                status:
-                  optedOutAt && contact.status === CONTACT_STATUS.SUBSCRIBED
-                    ? { label: "Baja de esta lista", tone: "warning" as const }
-                    : {
-                        label: CONTACT_STATUS_LABELS[contact.status as ContactStatus] ?? contact.status,
-                        tone: contact.status === CONTACT_STATUS.SUBSCRIBED ? ("success" as const) : ("neutral" as const),
-                      },
+                status: {
+                  label: LIST_STATES.find((entry) => entry.key === listStateOf(contact.status, optedOutAt))?.label ?? contact.status,
+                  tone: STATE_TONES[listStateOf(contact.status, optedOutAt)] ?? ("neutral" as const),
+                },
+                optedOut: listStateOf(contact.status, optedOutAt) === LIST_OPTED_OUT,
                 since: formatDate(addedAt),
               }))}
             />

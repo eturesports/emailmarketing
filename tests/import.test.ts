@@ -7,11 +7,14 @@ import { guessMapping, parseSpreadsheet } from "../src/lib/spreadsheet";
 
 import { runImport, buildSampleCsv } from "../src/lib/import";
 import { clearSheetPeople, ensureSheetList, saveSheetPeople, sheetDataFor, sheetHeaders, sheetPeople } from "../src/lib/sheet-source";
-import { contactWhere } from "../src/lib/contact-filter";
+import { contactWhere, viewWhere } from "../src/lib/contact-filter";
 import { parseContactKind } from "../src/lib/contact-kind";
 import { buildQueue, processCampaign } from "../src/lib/sender";
 import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
+import { addToList, LIST_OPTED_OUT, listMemberWhere, listUnsubscribed, rejoinList, removeMemberships, setContactLists } from "../src/lib/list-membership";
+import { classifyEmail } from "../src/lib/email-kind";
+import { createListFromGroup, splitList } from "../src/lib/list-split";
 import { syncCompanies } from "../src/lib/company";
 import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByToken, unsubscribeFromLists } from "../src/lib/unsubscribe";
 
@@ -268,6 +271,37 @@ test("seguimiento: en modo flexible un filtro de correo no cuenta como apertura"
   assert.equal(await opens(), 2);
 });
 
+test("seguimiento: quien abre en Gmail y pulsa al minuto de enviarse cuenta, el filtro no", async () => {
+  const openRoute = await import("../src/app/api/track/o/[id]/route");
+  const clickRoute = await import("../src/app/api/track/c/[id]/route");
+  const { clickUrl, openPixelUrl } = await import("../src/lib/tracking");
+  const { NextRequest } = await import("next/server");
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+  const gmail = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
+  const { campaign } = await createCampaign(1);
+  const contact = await prisma.contact.findFirstOrThrow();
+  const { id, trackingId } = await prisma.recipient.create({
+    data: { campaignId: campaign.id, contactId: contact.id, status: "SENT", sentAt: new Date(Date.now() - 60_000) },
+  });
+  const params = { params: Promise.resolve({ id: trackingId }) };
+  const request = (url: string, userAgent: string) => new NextRequest(url, { headers: { "user-agent": userAgent } });
+  const click = () => clickRoute.GET(request(clickUrl(trackingId, "https://zoom.us/x"), chrome), params);
+  const counts = async () => {
+    const [row, total] = await Promise.all([
+      prisma.recipient.findUniqueOrThrow({ where: { id } }),
+      prisma.campaign.findUniqueOrThrow({ where: { id: campaign.id } }),
+    ]);
+    return [row.openCount, row.clickCount, total.openCount, total.clickCount];
+  };
+
+  assert.equal((await click()).headers.get("location"), "https://zoom.us/x", "se llega al destino aunque no cuente");
+  assert.deepEqual(await counts(), [0, 0, 0, 0], "sin apertura previa, un clic inmediato es del filtro");
+  await openRoute.GET(request(openPixelUrl(trackingId), gmail), params);
+  assert.deepEqual(await counts(), [1, 0, 1, 0]);
+  await click();
+  assert.deepEqual(await counts(), [1, 1, 1, 1]);
+});
+
 test("bloqueados: una dirección añadida a mano da de baja al contacto y no se repite", async () => {
   const { dedupeEmails } = await import("../src/lib/email-tools");
   const { suppressionFor } = await import("../src/lib/suppression");
@@ -441,4 +475,92 @@ test("baja de una lista: deja de recibir por ella, no por las demás, y se puede
   await prisma.campaignList.delete({ where: { campaignId_listId: { campaignId: campaign.id, listId: other.id } } });
   await resubscribeToLists(first.unsubscribeToken, campaign.id);
   assert.equal((await listChoiceFor(first.id, campaign.id)).optedOut, 0);
+});
+
+test("baja de una lista: consta en Bajas, no se pierde por descuido y se deshace a mano", async () => {
+  const { campaign, list } = await createCampaign(2);
+  const [first, second] = await prisma.contact.findMany({ where: { memberships: { some: { listId: list.id } } }, orderBy: { email: "asc" } });
+  const other = await prisma.contactList.create({ data: { name: "Otra lista para conservar" } });
+  await prisma.contact.update({ where: { id: second.id }, data: { status: "UNSUBSCRIBED", unsubscribedAt: new Date("2026-01-01") } });
+  await unsubscribeFromLists(first.unsubscribeToken, campaign.id);
+
+  const { total, rows } = await listUnsubscribed(0, 30);
+  assert.equal(total, 2);
+  assert.deepEqual(rows.map((row) => [row.id, row.lists.map((entry) => entry.id)]), [[first.id, [list.id]], [second.id, []]]);
+  assert.deepEqual((await listUnsubscribed(1, 1)).rows.map((row) => row.id), [second.id]);
+
+  // El filtro por estado de la ficha de la lista, solo y con búsqueda.
+  const inState = async (state: string, search = "") =>
+    (await prisma.listMembership.findMany({ where: listMemberWhere(list.id, search, state), select: { contactId: true } })).map((row) => row.contactId);
+  assert.deepEqual(await inState(LIST_OPTED_OUT), [first.id]);
+  assert.deepEqual(await inState("UNSUBSCRIBED"), [second.id]);
+  assert.deepEqual(await inState("SUBSCRIBED"), []);
+  assert.deepEqual(await inState(LIST_OPTED_OUT, second.email), []);
+  assert.equal((await inState("")).length, 2);
+
+  // Editar las listas del contacto no reactiva la que dejó.
+  await setContactLists(first.id, [list.id, other.id]);
+  const optedOut = () => prisma.listMembership.findMany({ where: { contactId: first.id, optedOutAt: { not: null } }, select: { listId: true } });
+  assert.deepEqual(await optedOut(), [{ listId: list.id }]);
+  assert.equal(await prisma.listMembership.count({ where: { contactId: first.id } }), 2);
+
+  // Un segmento sobre esa misma lista tampoco le escribe.
+  assert.equal(await prisma.contact.count({ where: { id: first.id, ...viewWhere(`listId=${list.id}`) } }), 0);
+  assert.equal(await prisma.contact.count({ where: { id: first.id, ...viewWhere(`listId=${other.id}`) } }), 1);
+
+  assert.equal(await rejoinList(first.id, list.id), true);
+  assert.equal(await rejoinList(first.id, list.id), false);
+  assert.deepEqual(await optedOut(), []);
+  assert.deepEqual((await listUnsubscribed(0, 30)).rows.map((row) => row.id), [second.id]);
+  await buildQueue(campaign.id);
+  assert.deepEqual(await prisma.recipient.findMany({ where: { campaignId: campaign.id }, select: { contactId: true } }), [{ contactId: first.id }]);
+});
+
+test("quitar de una lista y volver a añadir conserva la baja", async () => {
+  const { campaign, list } = await createCampaign(2);
+  const [first, second] = await prisma.contact.findMany({ where: { memberships: { some: { listId: list.id } } }, orderBy: { email: "asc" } });
+  await unsubscribeFromLists(first.unsubscribeToken, campaign.id);
+
+  assert.equal(await removeMemberships({ listId: list.id }), 2);
+  assert.deepEqual(await addToList(list.id, [first.id, second.id]), { added: 2, optedOut: 1 });
+  assert.deepEqual(await addToList(list.id, [first.id, second.id]), { added: 0, optedOut: 0 });
+  assert.equal((await listChoiceFor(first.id, campaign.id)).optedOut, 1);
+
+  await buildQueue(campaign.id);
+  assert.deepEqual(await prisma.recipient.findMany({ where: { campaignId: campaign.id }, select: { contactId: true } }), [{ contactId: second.id }]);
+
+  // Una vez levantada a mano, quitar y añadir ya no la resucita.
+  assert.equal(await rejoinList(first.id, list.id), true);
+  await removeMemberships({ listId: list.id, contactId: first.id });
+  assert.deepEqual(await addToList(list.id, [first.id]), { added: 1, optedOut: 0 });
+});
+
+test("tipo de dirección: personal, mal escrita, educativa u otra", () => {
+  const kinds = (kind: string, ...emails: string[]) => emails.forEach((email) => assert.equal(classifyEmail(email).kind, kind, email));
+  kinds("PERSONAL", "john.smith@gmail.com", "a_b@yahoo.com", "johnny+x12@gmail.com", "x@hotmail.co.uk", "x@live.ca", "x@ymail.com", "x@mail.com", "x@email.com", "x@tampabay.rr.com", "x@comcast.net", "x@me.com");
+  kinds("TYPO", "john.smith@gnail.com", "john@gmial.com", "john@gmail.con", "john@gmail.co", "john@gamil.com", "john@gmaill.com", "john@yaho.com", "john@hotmal.com", "john@iclould.com", "john@comcast.com", "1@gmail.com", "john_smith@gmail.com", "john..smith@gmail.com");
+  kinds("EDUCATION", "a@ucsb.edu", "a@students.avhsd.org", "a@schenectadyschools.org", "a@x.k12.ny.us", "a@katyisd.org");
+  kinds("OTHER", "a@eturesports.com", "a@rsu18.org", "a@mailbox.org", "a@cloud.com", "a@mail.org");
+  assert.equal(classifyEmail("john.smith@gnail.com").suggestion, "john.smith@gmail.com");
+  assert.equal(classifyEmail("john@yahoo.con").suggestion, "john@yahoo.com");
+  assert.equal(classifyEmail("1@gmail.com").suggestion, null);
+});
+
+test("separar una lista: deja fuera bajas, rebotes y a quien ya recibió la campaña", async () => {
+  const { campaign, list, contacts } = await createCampaign(7);
+  const emails = ["enviado.ya@gmail.com", "rebotado@gmail.com", "baja.lista@gmail.com", "sigue.vivo@gmail.com", "errata@gnail.com", "alumno@ucsb.edu", "otro@empresa.test"];
+  for (const [index, email] of emails.entries()) await prisma.contact.update({ where: { id: contacts[index].id }, data: { email } });
+  await prisma.recipient.create({ data: { campaignId: campaign.id, contactId: contacts[0].id, status: "SENT" } });
+  await prisma.contact.update({ where: { id: contacts[1].id }, data: { status: "BOUNCED" } });
+  await unsubscribeFromLists(contacts[2].unsubscribeToken, campaign.id);
+
+  await prisma.contact.update({ where: { id: contacts[4].id }, data: { verification: "INVALID" } });
+  const split = await splitList(list.id);
+  assert.deepEqual([split.total, split.retired, split.alreadySent], [7, 2, 1]);
+  assert.deepEqual(split.groups.map((group) => [group.kind, group.total, group.available.length]), [["PERSONAL", 4, 1], ["TYPO", 1, 1], ["EDUCATION", 1, 1], ["OTHER", 1, 1]]);
+
+  const created = await createListFromGroup(list.id, "PERSONAL", "Personales");
+  assert.equal(created.count, 1);
+  assert.deepEqual(await prisma.listMembership.findMany({ where: { listId: created.id }, select: { contactId: true } }), [{ contactId: contacts[3].id }]);
+  assert.equal(await prisma.listMembership.count({ where: { listId: list.id } }), 7);
 });

@@ -1,0 +1,33 @@
+import { type NextRequest } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { ApiError, requireApiUser } from "@/lib/auth";
+import { handleApi } from "@/lib/api";
+import { createListFromGroup } from "@/lib/list-split";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const schema = z.object({
+  kind: z.enum(["PERSONAL", "TYPO", "EDUCATION", "OTHER"]),
+  name: z.string().trim().min(1, "Escribe un nombre para la lista.").max(120),
+});
+
+/** Crea una lista nueva con los contactos de esta que tienen un tipo de dirección. */
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  return handleApi(async () => {
+    await requireApiUser();
+    const { id } = await params;
+    const parsed = schema.safeParse(await request.json());
+    if (!parsed.success) throw new ApiError(400, parsed.error.issues[0]?.message ?? "Datos no válidos.");
+
+    const [list, clash] = await Promise.all([
+      prisma.contactList.findUnique({ where: { id }, select: { id: true } }),
+      prisma.contactList.findUnique({ where: { name: parsed.data.name }, select: { id: true } }),
+    ]);
+    if (!list) throw new ApiError(404, "La lista no existe.");
+    if (clash) throw new ApiError(409, "Ya existe otra lista con ese nombre.");
+
+    return createListFromGroup(id, parsed.data.kind, parsed.data.name);
+  });
+}

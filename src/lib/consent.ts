@@ -9,7 +9,7 @@
  */
 
 import type { Contact } from "@prisma/client";
-import { CONTACT_STATUS, VERIFICATION } from "./constants";
+import { CONTACT_STATUS, MAILBOX, VERIFICATION } from "./constants";
 
 /** Cómo leer `03/04/2026`: 3 de abril (DMY, España) o 4 de marzo (MDY, EE. UU.). */
 export type DateOrder = "DMY" | "MDY";
@@ -51,9 +51,12 @@ export function parseConsentDate(raw: string, order: DateOrder, now = new Date()
 }
 
 /** Última comprobación antes de enviar: pudo cambiar después de entrar en la cola. */
-export function canReceive(contact: Pick<Contact, "status" | "verification" | "consentSource" | "consentAt">): boolean {
+export function canReceive(contact: Pick<Contact, "status" | "verification" | "consentSource" | "consentAt"> & { mailboxResult?: string | null }): boolean {
   return (
-    contact.status === CONTACT_STATUS.SUBSCRIBED && contact.verification !== VERIFICATION.INVALID && hasConsent(contact)
+    contact.status === CONTACT_STATUS.SUBSCRIBED &&
+    contact.verification !== VERIFICATION.INVALID &&
+    contact.mailboxResult !== MAILBOX.MISSING &&
+    hasConsent(contact)
   );
 }
 

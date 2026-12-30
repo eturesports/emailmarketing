@@ -5,12 +5,13 @@ import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { CONTACT_STATUS } from "@/lib/constants";
 import { deleteContacts } from "@/lib/suppression";
+import { addToList, rejoinList, removeMemberships } from "@/lib/list-membership";
 
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
   ids: z.array(z.string()).min(1, "Selecciona al menos un contacto."),
-  action: z.enum(["delete", "unsubscribe", "resubscribe", "addToList", "removeFromList", "setKind"]),
+  action: z.enum(["delete", "unsubscribe", "resubscribe", "addToList", "removeFromList", "rejoinList", "setKind"]),
   listId: z.string().optional(),
   kind: z.enum(["COACH", "PLAYER", "PARENT"]).nullable().optional(),
 });
@@ -58,28 +59,19 @@ export async function POST(request: NextRequest) {
       case "addToList": {
         if (!listId) throw new ApiError(400, "Indica a qué lista quieres añadirlos.");
 
-        const existing = await prisma.listMembership.findMany({
-          where: { listId, contactId: { in: ids } },
-          select: { contactId: true },
-        });
-        const known = new Set(existing.map((entry) => entry.contactId));
-        const missing = ids.filter((id) => !known.has(id));
+        return { affected: (await addToList(listId, ids)).added };
+      }
 
-        if (missing.length > 0) {
-          await prisma.listMembership.createMany({
-            data: missing.map((contactId) => ({ listId, contactId })),
-          });
-        }
-        return { affected: missing.length };
+      case "rejoinList": {
+        if (!listId || ids.length !== 1) throw new ApiError(400, "Elige un contacto y una lista.");
+        if (!(await rejoinList(ids[0], listId))) throw new ApiError(409, "Este contacto ya no consta como baja de la lista. Recarga la página.");
+        return { affected: 1 };
       }
 
       case "removeFromList": {
         if (!listId) throw new ApiError(400, "Indica de qué lista quieres quitarlos.");
 
-        const { count } = await prisma.listMembership.deleteMany({
-          where: { listId, contactId: { in: ids } },
-        });
-        return { affected: count };
+        return { affected: await removeMemberships({ listId, contactId: { in: ids } }) };
       }
     }
   });

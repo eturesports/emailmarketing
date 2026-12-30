@@ -40,10 +40,15 @@ export async function GET(request: NextRequest) {
     const query = params.get("q")?.trim() ?? "";
     const status = params.get("status") ?? "";
     const listId = params.get("listId") ?? "";
+    const notInList = params.get("notInList") ?? "";
     const take = Math.min(200, Math.max(1, Number.parseInt(params.get("take") ?? "50", 10) || 50));
 
     const contacts = await prisma.contact.findMany({
-      where: contactWhere({ q: query, status, listId }),
+      where: {
+        ...contactWhere({ q: query, status, listId }),
+        // Para añadir a una lista: sólo quien aún no está en ella.
+        ...(notInList ? { memberships: { none: { listId: notInList } } } : {}),
+      },
       orderBy: { createdAt: "desc" },
       take,
       select: { id: true, email: true, firstName: true, lastName: true, company: true, status: true },

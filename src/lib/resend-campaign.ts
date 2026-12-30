@@ -24,7 +24,9 @@ import {
   toPayload,
   type ResendPayload,
 } from "./resend";
-import { getSafetyStatus } from "./safety";
+import { MAILBOX_CHECKS_PER_ROUND, MailboxServiceError, holdUncheckedMailboxes } from "./mailbox";
+import { parseAutopilot } from "./autopilot";
+import { getCampaignSafety } from "./safety";
 import { getMailIdentity, getResendApiKey, getTrackingBaseUrl } from "./settings";
 import { oneClickUnsubscribeUrl } from "./tracking";
 import { transportReadiness, type SenderWithUser } from "./transport";
@@ -119,7 +121,7 @@ export async function processResendCampaign(
   };
 
   const brake = async (): Promise<Extract<Outcome, { kind: "stop" }> | null> => {
-    const safety = await getSafetyStatus();
+    const safety = await getCampaignSafety(campaign);
     return safety.tripped
       ? { kind: "stop", stopped: "safety", message: safety.reason ?? "Freno de seguridad.", pause: true }
       : null;
@@ -148,6 +150,8 @@ export async function processResendCampaign(
       pause: true,
     });
   }
+
+  const checkMailbox = parseAutopilot(campaign.autopilot)?.checkMailbox ?? false;
 
   while (!pass.expired) {
     const [current, tripped] = await Promise.all([
@@ -196,8 +200,8 @@ export async function processResendCampaign(
       include: { contact: true, step: true, root: { select: { id: true, gmailThreadId: true } } },
       // Los envíos iniciales primero: un seguimiento nunca adelanta a otro contacto
       // que todavía espera su primer correo.
-      orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { id: "asc" }],
-      take: Math.min(allowance, room, RESEND_BATCH_SIZE),
+      orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { sendOrder: "asc" }, { id: "asc" }],
+      take: Math.min(allowance, room, checkMailbox ? MAILBOX_CHECKS_PER_ROUND : RESEND_BATCH_SIZE),
     })) as QueuedMessage[];
     if (pending.length === 0) break;
 
@@ -212,6 +216,18 @@ export async function processResendCampaign(
       });
     }
     const blockedIds = new Set(blocked.map((entry) => entry.id));
+
+    if (checkMailbox) {
+      try {
+        // Los apartados dejan su hueco a otros, así que se vuelve a leer la cola.
+        const checked = await holdUncheckedMailboxes(pending.filter((message) => !blockedIds.has(message.id)));
+        if (checked) continue;
+      } catch (error) {
+        if (!(error instanceof MailboxServiceError)) throw error;
+        // Sin comprobar no se envía: se pausa si hay que arreglar algo, o se espera a la próxima pasada.
+        return finish({ kind: "stop", stopped: error.fatal ? "auth" : "rate", message: error.message, pause: error.fatal });
+      }
+    }
 
     const sheetData = await sheetDataFor(campaignId, pending.map((message) => message.contact.email));
 

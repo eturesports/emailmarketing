@@ -16,8 +16,8 @@ import {
   sendTestEmail,
   type BuildQueueResult,
 } from "@/lib/sender";
-import { getSafetyStatus } from "@/lib/safety";
-import { getMailIdentity, getResendConfig, resetSafety } from "@/lib/settings";
+import { acknowledgeSafety, getCampaignSafety } from "@/lib/safety";
+import { getMailIdentity, getResendConfig } from "@/lib/settings";
 import { GMAIL_CLIP_BYTES, hostCampaignImages } from "@/lib/mail-images";
 
 export const dynamic = "force-dynamic";
@@ -172,13 +172,13 @@ export async function POST(request: NextRequest, { params }: Params) {
 
         await assertDeliverable(id);
         if (await usesResend(id)) {
-          const safety = await getSafetyStatus();
+          const safety = await getCampaignSafety(campaign);
           if (safety.tripped) {
             if (!isAdmin(user)) {
               throw new ApiError(403, `${safety.reason} Sólo un administrador puede reanudar el envío.`);
             }
             if (!body.acknowledgeSafety) return { ok: false, needsAcknowledgement: safety.reason };
-            await resetSafety();
+            await acknowledgeSafety(campaign);
           }
         }
 

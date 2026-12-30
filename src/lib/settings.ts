@@ -51,6 +51,17 @@ export async function hasResendApiKey(): Promise<boolean> {
   return (await readRaw(SETTING_KEYS.RESEND_API_KEY)) !== null;
 }
 
+// --- Kickbox: comprobar si un buzón existe ------------------------------------
+
+export async function getKickboxApiKey(): Promise<string | null> {
+  return tryDecrypt(await readRaw(SETTING_KEYS.KICKBOX_API_KEY));
+}
+
+export async function setKickboxApiKey(apiKey: string | null): Promise<void> {
+  if (!apiKey) return remove(SETTING_KEYS.KICKBOX_API_KEY);
+  await write(SETTING_KEYS.KICKBOX_API_KEY, encrypt(apiKey));
+}
+
 /**
  * Tope diario que la instalación se autoimpone con Resend.
  *

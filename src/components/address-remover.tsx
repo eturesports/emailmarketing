@@ -7,7 +7,7 @@ import { Modal } from "./modal";
 import { formatNumber } from "@/lib/utils";
 
 type Result = { given: number; contacts: number; inLists: number; removed: number; deleted: number };
-type Source = { text: string } | { source: "invalid" | "bounced" };
+type Source = { text: string } | { source: "invalid" | "bounced" } | { source: "missing"; listId?: string };
 
 async function call(action: "preview" | "lists" | "delete" | "kickbox", source: Source): Promise<Result> {
   const response = await fetch("/api/contacts/retire", {
@@ -32,7 +32,10 @@ export function RetireButtons({
   inLists,
   canDelete,
   onDone,
+  scope = "all",
 }: {
+  /** `list`: solo se quitan de la lista que se está viendo. */
+  scope?: "all" | "list";
   source: Source;
   contacts: number;
   inLists: number;
@@ -46,14 +49,17 @@ export function RetireButtons({
   const [done, setDone] = useState<string | null>(null);
 
   async function run(action: "lists" | "delete") {
-    if (action === "lists" && !confirm(`¿Quitar de todas las listas a ${plural(inLists, "contacto", "contactos")}? Siguen en la agenda.`)) return;
+    const where = scope === "list" ? "esta lista" : "todas las listas";
+    if (action === "lists" && !confirm(`¿Quitar de ${where} a ${plural(inLists, "contacto", "contactos")}? Siguen en la agenda.`)) return;
     setBusy(action);
     setError(null);
     try {
       const result = await call(action, source);
       const message =
         action === "lists"
-          ? `Hecho: ${plural(result.removed, "apunte quitado", "apuntes quitados")} de las listas.`
+          ? scope === "list"
+            ? `Hecho: ${plural(result.removed, "contacto quitado", "contactos quitados")} de esta lista.`
+            : `Hecho: ${plural(result.removed, "apunte quitado", "apuntes quitados")} de las listas.`
           : `Hecho: ${plural(result.deleted, "contacto eliminado", "contactos eliminados")}. Sus direcciones quedan en Bloqueados.`;
       setConfirming(false);
       setDone(message);
@@ -70,7 +76,7 @@ export function RetireButtons({
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="secondary" disabled={busy !== null || inLists === 0} onClick={() => run("lists")}>
-          {busy === "lists" ? "Quitando…" : "Quitar de las listas"}
+          {busy === "lists" ? "Quitando…" : scope === "list" ? "Quitar de esta lista" : "Quitar de las listas"}
         </Button>
         {canDelete ? (
           <Button type="button" variant="danger" disabled={busy !== null || contacts === 0} onClick={() => setConfirming(true)}>

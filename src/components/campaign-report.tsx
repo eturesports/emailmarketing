@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, Badge, Button, Card, CardHeader, ProgressBar, StatCard, Table, Td, Th } from "./ui";
+import { LiveRefresh } from "./live-refresh";
 import { IconCursor, IconEye, IconPause, IconPlay, IconSend } from "./icons";
 import { CAMPAIGN_STATUS, RECIPIENT_STATUS_LABELS, type RecipientStatus } from "@/lib/constants";
 import { formatDateTime, formatNumber, formatPercent, rate } from "@/lib/utils";
@@ -56,14 +57,6 @@ export function CampaignReport({
   const isPaused = campaign.status === CAMPAIGN_STATUS.PAUSED;
   const isFollowingUp = campaign.status === CAMPAIGN_STATUS.SENT && (pendingCount > 0 || hasFollowUps);
 
-  // Mientras se está enviando, refrescar cada 15 s mantiene el progreso al día
-  // sin necesidad de recargar a mano.
-  useEffect(() => {
-    if (!isSending) return;
-    const timer = setInterval(() => router.refresh(), 15_000);
-    return () => clearInterval(timer);
-  }, [isSending, router]);
-
   async function act(action: string, extra: Record<string, unknown> = {}) {
     setBusy(action);
     setError(null);
@@ -93,6 +86,7 @@ export function CampaignReport({
 
   return (
     <div className="space-y-4">
+      <LiveRefresh />
       {campaign.lastError ? (
         <Alert tone="warning" title="Último aviso del envío">
           {campaign.lastError}
