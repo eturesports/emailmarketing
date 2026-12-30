@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { MAX_SEQUENCE_STEPS, SEQUENCE_CONDITION } from "@/lib/constants";
+import { hostInlineImages } from "@/lib/mail-images";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         delayHours,
         condition: parsed.data.condition ?? SEQUENCE_CONDITION.NO_CLICK,
         subject: parsed.data.subject ?? "",
-        html: parsed.data.html ?? DEFAULT_FOLLOWUP_HTML,
+        html: parsed.data.html === undefined ? DEFAULT_FOLLOWUP_HTML : await hostInlineImages(parsed.data.html),
         senderId: parsed.data.senderId ?? null,
       },
     });

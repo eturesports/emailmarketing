@@ -7,6 +7,8 @@ import { deleteContacts } from "../src/lib/suppression";
 import { buildQueue, processCampaign, runQueue } from "../src/lib/sender";
 import { handleResendEvent } from "../src/lib/resend-events";
 import { countBouncedInLists, removeBouncedFromLists } from "../src/lib/bounces";
+import { hostInlineImages } from "../src/lib/mail-images";
+import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
 import { withWorkerLock } from "../src/lib/lock";
@@ -209,6 +211,19 @@ test("los rebotados salen de las listas y siguen marcados", async () => {
   assert.equal(await prisma.listMembership.count({ where: { listId: list.id } }), 2);
   assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: contacts[0].id } })).status, "BOUNCED");
   assert.equal(await countBouncedInLists(), 0);
+});
+
+test("las imágenes pegadas en el HTML se alojan y el correo las enlaza", async () => {
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const html = `<p>Hola</p><img src="data:image/png;base64,${pixel}"><img src="data:image/png;base64,${pixel}">`;
+  const hosted = await hostInlineImages(html);
+  assert.ok(!hosted.includes("data:image"));
+  assert.equal(await prisma.mailImage.count(), 1, "la misma imagen se guarda una vez");
+  const id = /\/api\/media\/([a-f0-9]{32})\.png/.exec(hosted)?.[1];
+  assert.ok(id);
+  assert.equal((await prisma.mailImage.findUniqueOrThrow({ where: { id } })).data.length, Buffer.from(pixel, "base64").length);
+  assert.equal(await hostInlineImages(hosted), hosted);
+  assert.ok(rebaseHostedImages(hosted, "https://email.marca.test").includes("https://email.marca.test/api/media/"));
 });
 
 test("sin dirección postal no sale nada", async () => {

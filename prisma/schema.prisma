@@ -665,3 +665,12 @@ model SenderScore {
 
   @@id([senderId, day])
 }
+
+/// Imagen que venía pegada dentro del HTML de un correo. El identificador es la
+/// huella de su contenido, así que la misma imagen se guarda una sola vez.
+model MailImage {
+  id        String   @id
+  mime      String
+  data      Bytes
+  createdAt DateTime @default(now())
+}

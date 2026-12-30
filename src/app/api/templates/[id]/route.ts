@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
+import { hostInlineImages } from "@/lib/mail-images";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) throw new ApiError(400, "Datos no válidos.");
 
-    const template = await prisma.template.update({ where: { id }, data: parsed.data });
+    const data = { ...parsed.data, ...(parsed.data.html === undefined ? {} : { html: await hostInlineImages(parsed.data.html) }) };
+    const template = await prisma.template.update({ where: { id }, data });
     return { template };
   });
 }

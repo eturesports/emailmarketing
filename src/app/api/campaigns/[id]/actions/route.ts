@@ -18,6 +18,7 @@ import {
 } from "@/lib/sender";
 import { getSafetyStatus } from "@/lib/safety";
 import { getMailIdentity, getResendConfig, resetSafety } from "@/lib/settings";
+import { GMAIL_CLIP_BYTES, hostCampaignImages } from "@/lib/mail-images";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -38,6 +39,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   return handleApi(async () => {
     const user = await requireApiUser();
     const { id } = await params;
+
+    // Las campañas guardadas antes de que las imágenes se alojasen solas.
+    await hostCampaignImages(id);
 
     const campaign = await prisma.campaign.findUnique({
       where: { id },
@@ -63,8 +67,14 @@ export async function POST(request: NextRequest, { params }: Params) {
         });
 
         const sheetData = sample ? (await sheetDataFor(id, [sample.contact.email])).get(sample.contact.email) : undefined;
-        await sendTestEmail(campaign, email, sample?.contact ?? null, null, sheetData);
-        return { ok: true, message: `Prueba enviada a ${email}.` };
+        // Sale del remitente elegido para la campaña, igual que saldrá el envío real.
+        const [sender] = await getCampaignSenders(id);
+        const bytes = await sendTestEmail({ ...campaign, sender: sender ?? campaign.sender }, email, sample?.contact ?? null, null, sheetData);
+        const heavy =
+          bytes > GMAIL_CLIP_BYTES
+            ? ` Aviso: el correo pesa ${Math.round(bytes / 1000)} KB y Gmail recorta los mensajes a partir de 102 KB.`
+            : "";
+        return { ok: true, message: `Prueba enviada a ${email} desde ${(sender ?? campaign.sender).fromEmail}.${heavy}` };
       }
 
       case "send": {

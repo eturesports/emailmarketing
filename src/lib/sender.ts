@@ -714,7 +714,7 @@ export async function sendTestEmail(
   step?: SequenceStep | null,
   /** Datos de la hoja enlazada para esa persona de muestra. */
   sheetData?: Record<string, string>,
-): Promise<void> {
+): Promise<number> {
   const sender = campaign.sender;
   const context = await openTransport(sender);
   const fromName = sender.fromName || campaign.fromName || sender.label;
@@ -783,6 +783,7 @@ export async function sendTestEmail(
 
   // La prueba también consume cuota del proveedor, así que se contabiliza.
   await recordSenderSend(sender);
+  return Buffer.byteLength(html);
 }
 
 export { GoogleAuthError };

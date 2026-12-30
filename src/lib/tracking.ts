@@ -200,10 +200,18 @@ export type PrepareHtmlOptions = {
   base?: string;
 };
 
+/** Dónde se sirven las imágenes que venían pegadas en el HTML (ver lib/mail-images.ts). */
+export const MEDIA_PATH = "/api/media/";
+
+/** Las imágenes alojadas se sirven desde el mismo dominio que los enlaces del correo. */
+export function rebaseHostedImages(html: string, base: string): string {
+  return base === env.appUrl ? html : html.replaceAll(`${env.appUrl}${MEDIA_PATH}`, `${base}${MEDIA_PATH}`);
+}
+
 /** Aplica pie de baja, reescritura de enlaces y píxel, en ese orden. */
 export function prepareHtmlForSend(options: PrepareHtmlOptions): string {
   const base = options.base ?? env.appUrl;
-  let html = options.html;
+  let html = rebaseHostedImages(options.html, base);
 
   if (options.previewText?.trim()) {
     const preheader = `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtmlText(options.previewText.trim())}</div>`;

@@ -7,6 +7,7 @@ import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { CAMPAIGN_STATUS } from "@/lib/constants";
 import { buildQueue, processCampaign } from "@/lib/sender";
+import { hostInlineImages } from "@/lib/mail-images";
 
 export const dynamic = "force-dynamic";
 // Cambiar el horario de una campaña en marcha da una pasada de envío.
@@ -72,6 +73,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         select: { id: true },
       });
 
+      // El primero pasa a ser el remitente principal: de él salen la prueba, la
+      // firma y la marca del pie.
+      if (usable.length > 0) await prisma.campaign.update({ where: { id }, data: { senderId: usable[0].id } });
       await prisma.campaignSender.deleteMany({ where: { campaignId: id } });
       if (usable.length > 0) {
         await prisma.campaignSender.createMany({
@@ -108,6 +112,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     }
 
     const { autopilot, ...rest } = fields;
+    if (rest.html !== undefined) rest.html = await hostInlineImages(rest.html);
     const updated = await prisma.campaign.update({
       where: { id },
       data: { ...rest, ...(autopilot === undefined ? {} : { autopilot: autopilot ?? Prisma.DbNull }) },

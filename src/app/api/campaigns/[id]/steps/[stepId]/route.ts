@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { RECIPIENT_STATUS } from "@/lib/constants";
+import { hostInlineImages } from "@/lib/mail-images";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       );
     }
 
-    const updated = await prisma.sequenceStep.update({ where: { id: stepId }, data: parsed.data });
+    const data = { ...parsed.data, ...(parsed.data.html === undefined ? {} : { html: await hostInlineImages(parsed.data.html) }) };
+    const updated = await prisma.sequenceStep.update({ where: { id: stepId }, data });
     if (parsed.data.isActive === false) await dropQueued(stepId);
     return { step: updated };
   });
