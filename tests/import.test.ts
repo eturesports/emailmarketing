@@ -12,7 +12,7 @@ import { parseContactKind } from "../src/lib/contact-kind";
 import { buildQueue, processCampaign } from "../src/lib/sender";
 import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
-import { listUnsubscribed, rejoinList, setContactLists } from "../src/lib/list-membership";
+import { LIST_OPTED_OUT, listMemberWhere, listUnsubscribed, rejoinList, setContactLists } from "../src/lib/list-membership";
 import { syncCompanies } from "../src/lib/company";
 import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByToken, unsubscribeFromLists } from "../src/lib/unsubscribe";
 
@@ -486,6 +486,15 @@ test("baja de una lista: consta en Bajas, no se pierde por descuido y se deshace
   assert.equal(total, 2);
   assert.deepEqual(rows.map((row) => [row.id, row.lists.map((entry) => entry.id)]), [[first.id, [list.id]], [second.id, []]]);
   assert.deepEqual((await listUnsubscribed(1, 1)).rows.map((row) => row.id), [second.id]);
+
+  // El filtro por estado de la ficha de la lista, solo y con búsqueda.
+  const inState = async (state: string, search = "") =>
+    (await prisma.listMembership.findMany({ where: listMemberWhere(list.id, search, state), select: { contactId: true } })).map((row) => row.contactId);
+  assert.deepEqual(await inState(LIST_OPTED_OUT), [first.id]);
+  assert.deepEqual(await inState("UNSUBSCRIBED"), [second.id]);
+  assert.deepEqual(await inState("SUBSCRIBED"), []);
+  assert.deepEqual(await inState(LIST_OPTED_OUT, second.email), []);
+  assert.equal((await inState("")).length, 2);
 
   // Editar las listas del contacto no reactiva la que dejó.
   await setContactLists(first.id, [list.id, other.id]);

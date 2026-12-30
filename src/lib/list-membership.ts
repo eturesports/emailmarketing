@@ -72,3 +72,31 @@ export async function listUnsubscribed(skip: number, take: number): Promise<{ to
   });
   return { total, rows };
 }
+
+/** Estados por los que se filtra la ficha de una lista: los mismos de su columna Estado. */
+export const LIST_OPTED_OUT = "OPTED_OUT";
+export const LIST_STATES: { key: string; label: string }[] = [
+  { key: CONTACT_STATUS.SUBSCRIBED, label: "Suscrito" },
+  { key: LIST_OPTED_OUT, label: "Baja de esta lista" },
+  { key: CONTACT_STATUS.UNSUBSCRIBED, label: "Baja de todo" },
+  { key: CONTACT_STATUS.BOUNCED, label: "Rebotado" },
+  { key: CONTACT_STATUS.COMPLAINED, label: "Spam" },
+];
+
+/** El estado de un miembro en la lista: haber dejado la lista sólo cuenta si sigue suscrito en general. */
+export function listStateOf(status: string, optedOutAt: Date | null): string {
+  return optedOutAt && status === CONTACT_STATUS.SUBSCRIBED ? LIST_OPTED_OUT : status;
+}
+
+/** Miembros de una lista en ese estado y que casan con la búsqueda. */
+export function listMemberWhere(listId: string, search = "", state = ""): Prisma.ListMembershipWhereInput {
+  const contains = { contains: search, mode: "insensitive" as const };
+  return {
+    listId,
+    ...(state === LIST_OPTED_OUT ? { optedOutAt: { not: null } } : state === CONTACT_STATUS.SUBSCRIBED ? { optedOutAt: null } : {}),
+    contact: {
+      ...(state ? { status: state === LIST_OPTED_OUT ? CONTACT_STATUS.SUBSCRIBED : state } : {}),
+      ...(search ? { OR: [{ email: contains }, { firstName: contains }, { lastName: contains }, { company: contains }] } : {}),
+    },
+  };
+}
