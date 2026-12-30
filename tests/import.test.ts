@@ -13,6 +13,8 @@ import { buildQueue, processCampaign } from "../src/lib/sender";
 import { buildMergeContext, renderTemplate } from "../src/lib/merge";
 import { deleteContacts } from "../src/lib/suppression";
 import { addToList, LIST_OPTED_OUT, listMemberWhere, listUnsubscribed, rejoinList, removeMemberships, setContactLists } from "../src/lib/list-membership";
+import { classifyEmail } from "../src/lib/email-kind";
+import { createListFromGroup, splitList } from "../src/lib/list-split";
 import { syncCompanies } from "../src/lib/company";
 import { listChoiceFor, resubscribeByToken, resubscribeToLists, unsubscribeByToken, unsubscribeFromLists } from "../src/lib/unsubscribe";
 
@@ -531,4 +533,33 @@ test("quitar de una lista y volver a añadir conserva la baja", async () => {
   assert.equal(await rejoinList(first.id, list.id), true);
   await removeMemberships({ listId: list.id, contactId: first.id });
   assert.deepEqual(await addToList(list.id, [first.id]), { added: 1, optedOut: 0 });
+});
+
+test("tipo de dirección: personal, mal escrita, educativa u otra", () => {
+  const kinds = (kind: string, ...emails: string[]) => emails.forEach((email) => assert.equal(classifyEmail(email).kind, kind, email));
+  kinds("PERSONAL", "john.smith@gmail.com", "a_b@yahoo.com", "johnny+x12@gmail.com", "x@hotmail.co.uk", "x@live.ca", "x@ymail.com", "x@mail.com", "x@email.com", "x@tampabay.rr.com", "x@comcast.net", "x@me.com");
+  kinds("TYPO", "john.smith@gnail.com", "john@gmial.com", "john@gmail.con", "john@gmail.co", "john@gamil.com", "john@gmaill.com", "john@yaho.com", "john@hotmal.com", "john@iclould.com", "john@comcast.com", "1@gmail.com", "john_smith@gmail.com", "john..smith@gmail.com");
+  kinds("EDUCATION", "a@ucsb.edu", "a@students.avhsd.org", "a@schenectadyschools.org", "a@x.k12.ny.us", "a@katyisd.org");
+  kinds("OTHER", "a@eturesports.com", "a@rsu18.org", "a@mailbox.org", "a@cloud.com", "a@mail.org");
+  assert.equal(classifyEmail("john.smith@gnail.com").suggestion, "john.smith@gmail.com");
+  assert.equal(classifyEmail("john@yahoo.con").suggestion, "john@yahoo.com");
+  assert.equal(classifyEmail("1@gmail.com").suggestion, null);
+});
+
+test("separar una lista: deja fuera bajas, rebotes y a quien ya recibió la campaña", async () => {
+  const { campaign, list, contacts } = await createCampaign(7);
+  const emails = ["enviado.ya@gmail.com", "rebotado@gmail.com", "baja.lista@gmail.com", "sigue.vivo@gmail.com", "errata@gnail.com", "alumno@ucsb.edu", "otro@empresa.test"];
+  for (const [index, email] of emails.entries()) await prisma.contact.update({ where: { id: contacts[index].id }, data: { email } });
+  await prisma.recipient.create({ data: { campaignId: campaign.id, contactId: contacts[0].id, status: "SENT" } });
+  await prisma.contact.update({ where: { id: contacts[1].id }, data: { status: "BOUNCED" } });
+  await unsubscribeFromLists(contacts[2].unsubscribeToken, campaign.id);
+
+  const split = await splitList(list.id);
+  assert.deepEqual([split.total, split.retired, split.alreadySent], [7, 2, 1]);
+  assert.deepEqual(split.groups.map((group) => [group.kind, group.total, group.available.length]), [["PERSONAL", 4, 1], ["TYPO", 1, 1], ["EDUCATION", 1, 1], ["OTHER", 1, 1]]);
+
+  const created = await createListFromGroup(list.id, "PERSONAL", "Personales");
+  assert.equal(created.count, 1);
+  assert.deepEqual(await prisma.listMembership.findMany({ where: { listId: created.id }, select: { contactId: true } }), [{ contactId: contacts[3].id }]);
+  assert.equal(await prisma.listMembership.count({ where: { listId: list.id } }), 7);
 });

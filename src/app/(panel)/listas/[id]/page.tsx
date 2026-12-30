@@ -96,6 +96,9 @@ export default async function ListDetailPage({
             <LinkButton href={`/contactos?listId=${list.id}`} variant="secondary">
               Ver en contactos
             </LinkButton>
+            <LinkButton href={`/listas/${list.id}/separar`} variant="secondary">
+              Separar por correo
+            </LinkButton>
             <LinkButton href={`/campanas/nueva?listId=${list.id}`}>Enviar campaña</LinkButton>
             <ListActions
               canDeleteContacts={isAdmin(user)}
