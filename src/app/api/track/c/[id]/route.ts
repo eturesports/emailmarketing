@@ -52,7 +52,7 @@ async function recordClick(trackingId: string, url: string, request: NextRequest
   const sinceSent = recipient.sentAt ? (Date.now() - recipient.sentAt.getTime()) / 1000 : null;
   // Lo que hacen los filtros de correo no es una persona leyendo (ver lib/tracking-filter.ts).
   const mode = await getTrackingMode();
-  if (!countsAsHuman(mode, userAgent, sinceSent)) return;
+  if (!countsAsHuman(mode, userAgent, sinceSent, recipient.firstOpenedAt !== null)) return;
 
   // Un filtro que revisa el correo más tarde pulsa todos sus enlaces seguidos.
   if (mode !== TRACKING_MODE.ALL) {

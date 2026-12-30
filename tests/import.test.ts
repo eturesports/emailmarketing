@@ -268,6 +268,37 @@ test("seguimiento: en modo flexible un filtro de correo no cuenta como apertura"
   assert.equal(await opens(), 2);
 });
 
+test("seguimiento: quien abre en Gmail y pulsa al minuto de enviarse cuenta, el filtro no", async () => {
+  const openRoute = await import("../src/app/api/track/o/[id]/route");
+  const clickRoute = await import("../src/app/api/track/c/[id]/route");
+  const { clickUrl, openPixelUrl } = await import("../src/lib/tracking");
+  const { NextRequest } = await import("next/server");
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+  const gmail = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
+  const { campaign } = await createCampaign(1);
+  const contact = await prisma.contact.findFirstOrThrow();
+  const { id, trackingId } = await prisma.recipient.create({
+    data: { campaignId: campaign.id, contactId: contact.id, status: "SENT", sentAt: new Date(Date.now() - 60_000) },
+  });
+  const params = { params: Promise.resolve({ id: trackingId }) };
+  const request = (url: string, userAgent: string) => new NextRequest(url, { headers: { "user-agent": userAgent } });
+  const click = () => clickRoute.GET(request(clickUrl(trackingId, "https://zoom.us/x"), chrome), params);
+  const counts = async () => {
+    const [row, total] = await Promise.all([
+      prisma.recipient.findUniqueOrThrow({ where: { id } }),
+      prisma.campaign.findUniqueOrThrow({ where: { id: campaign.id } }),
+    ]);
+    return [row.openCount, row.clickCount, total.openCount, total.clickCount];
+  };
+
+  assert.equal((await click()).headers.get("location"), "https://zoom.us/x", "se llega al destino aunque no cuente");
+  assert.deepEqual(await counts(), [0, 0, 0, 0], "sin apertura previa, un clic inmediato es del filtro");
+  await openRoute.GET(request(openPixelUrl(trackingId), gmail), params);
+  assert.deepEqual(await counts(), [1, 0, 1, 0]);
+  await click();
+  assert.deepEqual(await counts(), [1, 1, 1, 1]);
+});
+
 test("bloqueados: una dirección añadida a mano da de baja al contacto y no se repite", async () => {
   const { dedupeEmails } = await import("../src/lib/email-tools");
   const { suppressionFor } = await import("../src/lib/suppression");
