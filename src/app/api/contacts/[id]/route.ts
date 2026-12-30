@@ -154,7 +154,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         ...(email !== undefined ? { email: normalizeEmail(email) } : {}),
         // Lo que se comprobó era la dirección antigua.
         ...(email !== undefined && normalizeEmail(email) !== contact.email
-          ? { verification: VERIFICATION.UNKNOWN, verificationReason: null, verifiedAt: null }
+          ? { verification: VERIFICATION.UNKNOWN, verificationReason: null, verifiedAt: null, mailboxResult: null, mailboxCheckedAt: null }
           : {}),
         ...(customFields ? { customFields: JSON.stringify(customFields) } : {}),
         ...(status && status !== contact.status

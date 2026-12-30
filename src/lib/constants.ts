@@ -126,6 +126,10 @@ export const VERIFICATION = {
   INVALID: "INVALID",
 } as const;
 
+/** Lo que dice el servicio externo sobre si el buzón existe. */
+export const MAILBOX = { EXISTS: "EXISTS", MISSING: "MISSING", DOUBTFUL: "DOUBTFUL" } as const;
+export type Mailbox = (typeof MAILBOX)[keyof typeof MAILBOX];
+
 export type Verification = (typeof VERIFICATION)[keyof typeof VERIFICATION];
 
 export const VERIFICATION_LABELS: Record<Verification, string> = {
@@ -287,6 +291,7 @@ export const SETTING_KEYS = {
   TRACKING_DOMAIN: "tracking.domain",
   TRACKING_VERIFIED_AT: "tracking.verifiedAt",
   TRACKING_MODE: "tracking.mode",
+  KICKBOX_API_KEY: "kickbox.apiKey",
 } as const;
 
 /**

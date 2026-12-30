@@ -35,6 +35,8 @@ export const autopilotSchema = z
     maxPerDay: z.number().int().min(1).max(100_000).nullable(),
     /** Parar la campaña con su primera queja o si sus propios rebotes pasan del 3 % (ver safety-rules.ts). */
     strictStop: z.boolean().optional(),
+    /** Comprobar que cada buzón existe justo antes de escribirle (ver mailbox.ts). */
+    checkMailbox: z.boolean().optional(),
   })
   .refine((value) => value.days.some((day) => day.on), "Marca al menos un día de envío.");
 

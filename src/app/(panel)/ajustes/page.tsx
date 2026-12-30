@@ -5,11 +5,12 @@ import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { Card, CardHeader, PageHeader } from "@/components/ui";
 import { TrackingModeForm } from "@/components/tracking-mode-form";
+import { KickboxForm } from "@/components/kickbox-form";
 import { SettingsForm } from "@/components/settings-form";
 import { env } from "@/lib/env";
 import { aggregateCapacity, getCapacity, getResendCeiling } from "@/lib/quota";
 import { getSafetyStatus } from "@/lib/safety";
-import { getMailIdentity, getResendConfig, getTrackingConfig, getTrackingMode } from "@/lib/settings";
+import { getKickboxApiKey, getMailIdentity, getResendConfig, getTrackingConfig, getTrackingMode } from "@/lib/settings";
 import { formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Ajustes" };
@@ -34,7 +35,7 @@ export default async function SettingsPage() {
     getResendCeiling(),
   ]);
 
-  const trackingMode = await getTrackingMode();
+  const [trackingMode, kickboxKey] = await Promise.all([getTrackingMode(), getKickboxApiKey()]);
   const capacity = await getCapacity(senders);
   const { limit: ceiling } = aggregateCapacity(capacity);
 
@@ -68,6 +69,11 @@ export default async function SettingsPage() {
           description="Los filtros de seguridad de muchas empresas abren los correos y pulsan sus enlaces antes que nadie."
         />
         <TrackingModeForm initial={trackingMode} canEdit={admin} />
+      </Card>
+
+      <Card className="mt-4">
+        <CardHeader title="Comprobar buzones con Kickbox" description="Evita rebotes: pregunta si el buzón existe justo antes de enviar." />
+        <KickboxForm configured={kickboxKey !== null} canEdit={admin} />
       </Card>
 
       <Card className="mt-4">

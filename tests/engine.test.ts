@@ -10,7 +10,7 @@ import { countBouncedInLists, removeBouncedFromLists } from "../src/lib/bounces"
 import { hostInlineImages } from "../src/lib/mail-images";
 import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
-import { setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
+import { setKickboxApiKey, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
 import { withWorkerLock } from "../src/lib/lock";
 import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
@@ -617,5 +617,75 @@ test("lotes pequeños: una sola queja la para, y sin la opción no", async () =>
     assert.equal((await getCampaignSafety(await campaignOf(campaign.id))).tripped, strictStop);
     await processCampaign(campaign.id);
     assert.equal((await campaignOf(campaign.id)).status, strictStop ? "PAUSED" : "SENDING");
+  }
+});
+
+/** Kickbox de mentira delante del Resend de mentira. Devuelve las direcciones consultadas. */
+function fakeKickbox(answer: (email: string) => Response) {
+  const asked: string[] = [];
+  const resend = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const target = new URL(String(url));
+    if (target.hostname !== "api.kickbox.com") return resend(url, init);
+    const email = target.searchParams.get("email")!;
+    asked.push(email);
+    return answer(email);
+  }) as typeof fetch;
+  return asked;
+}
+
+test("comprobar buzones: fuera los que no existen y los dudosos, sin pagar dos veces", async () => {
+  await setKickboxApiKey("clave");
+  const { campaign, contacts, list } = await createCampaign(12, byDay({ checkMailbox: true, maxPerDay: 5 }));
+  const [missing, risky, unknown] = contacts.map(({ email }) => email);
+  const resend = fakeResend();
+  const asked = fakeKickbox((email) =>
+    json(200, {
+      success: true,
+      result: email === missing ? "undeliverable" : email === risky ? "risky" : email === unknown ? "unknown" : "deliverable",
+      reason: email === missing ? "rejected_email" : "accepted_email",
+    }),
+  );
+  await buildQueue(campaign.id);
+  // Los tres apartados, los primeros de la cola.
+  await prisma.recipient.updateMany({ where: { campaignId: campaign.id, contact: { email: { in: [missing, risky, unknown] } } }, data: { sendOrder: -1 } });
+  await processCampaign(campaign.id);
+
+  // Se envían los 5 del día y sólo se paga por los que hacían falta.
+  assert.equal(resend.delivered().length, 5);
+  assert.equal(asked.length, 8);
+  assert.ok(![missing, risky, unknown].some((email) => resend.delivered().includes(email)));
+  assert.deepEqual(await statuses(campaign.id), { PENDING: 4, SENT: 5, SKIPPED: 3 });
+  const gone = await prisma.contact.findUniqueOrThrow({ where: { email: missing } });
+  assert.deepEqual([gone.mailboxResult, gone.verification, gone.verificationReason], ["MISSING", "INVALID", "El buzón no existe"]);
+
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { autopilot: byDay({ checkMailbox: true }).autopilot as never } });
+  await processCampaign(campaign.id);
+  assert.equal(resend.delivered().length, 9);
+  assert.equal(new Set(asked).size, asked.length);
+  assert.equal(asked.length, 12);
+  assert.equal((await campaignOf(campaign.id)).status, "SENT");
+  assert.ok(list.id);
+});
+
+test("comprobar buzones: si Kickbox falla no sale nada sin comprobar", async () => {
+  const cases: [string | null, () => Response, string, RegExp][] = [
+    [null, () => json(200, {}), "PAUSED", /Falta la clave/],
+    ["clave", () => json(403, { message: "Insufficient balance" }), "PAUSED", /créditos \(Insufficient balance\)/],
+    ["clave", () => json(500, {}), "SENDING", /lo vuelve a intentar solo/],
+    ["clave", () => json(200, { success: true, result: "otra cosa" }), "PAUSED", /no se entiende/],
+  ];
+  for (const [key, answer, status, message] of cases) {
+    await reset();
+    await setKickboxApiKey(key);
+    const { campaign } = await createCampaign(4, byDay({ checkMailbox: true }));
+    const resend = fakeResend();
+    fakeKickbox(answer);
+    await buildQueue(campaign.id);
+    await processCampaign(campaign.id);
+    const after = await campaignOf(campaign.id);
+    assert.equal(resend.delivered().length, 0);
+    assert.equal(after.status, status);
+    assert.match(after.lastError ?? "", message);
   }
 });

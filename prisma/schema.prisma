@@ -147,6 +147,9 @@ model Contact {
   verification       String    @default("UNKNOWN")
   verificationReason String?
   verifiedAt         DateTime?
+  /// EXISTS | MISSING | DOUBTFUL, según el servicio externo (ver lib/mailbox.ts). Null = sin comprobar.
+  mailboxResult      String?
+  mailboxCheckedAt   DateTime?
 
   /// De dónde salió el permiso para escribirle ("Formulario web", "Evento X") y
   /// cuándo lo dio. Sin los dos, el contacto se guarda pero no recibe nada
