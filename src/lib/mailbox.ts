@@ -31,6 +31,13 @@ export class MailboxServiceError extends Error {
   }
 }
 
+/** El servicio aún no tiene el resultado de una dirección (servidor de correo lento). Se vuelve a pedir más tarde. */
+export class MailboxPendingError extends MailboxServiceError {
+  constructor() {
+    super("Emailable todavía está comprobando algunos buzones lentos. El envío espera y lo vuelve a intentar solo.", false);
+  }
+}
+
 const REASONS: Record<string, string> = {
   rejected_email: "El buzón no existe",
   invalid_domain: "El dominio no existe",
@@ -61,7 +68,7 @@ async function request(path: string, apiKey: string, params: Record<string, stri
 }
 
 /** Espera entre repeticiones de Emailable. Los tests la ponen a cero. */
-export const emailableTiming = { retryMs: 2_000 };
+export const emailableTiming = { retryMs: 1_500 };
 
 const DEBOUNCE_API = "https://api.debounce.io/v1";
 
@@ -114,7 +121,7 @@ const EMAILABLE_REASONS: Record<string, string> = {
 };
 
 /** Cuántas veces se repite una comprobación que Emailable pide repetir (respuesta 249). */
-const EMAILABLE_TRIES = 4;
+const EMAILABLE_TRIES = 3;
 
 async function emailableRequest(path: string, apiKey: string, params: Record<string, string> = {}): Promise<Record<string, unknown>> {
   for (let attempt = 1; ; attempt += 1) {
@@ -133,15 +140,15 @@ async function emailableRequest(path: string, apiKey: string, params: Record<str
       const detail = typeof body.message === "string" ? ` (${body.message})` : "";
       throw new MailboxServiceError(`Emailable ha rechazado la comprobación: revisa la clave y los créditos${detail}.`, true);
     }
-    // 249: «tarda más de lo normal, vuelve a pedirlo». Repetir no gasta otro crédito.
-    if (response.status === 249 && attempt < EMAILABLE_TRIES) {
+    if (response.status === 200) return body;
+    // 249: «tarda más de lo normal, vuelve a pedirlo» (repetir no gasta otro crédito). 429 y los 5xx también son pasajeros.
+    if (attempt < EMAILABLE_TRIES) {
       await new Promise((resolve) => setTimeout(resolve, emailableTiming.retryMs));
       continue;
     }
-    if (response.status !== 200) {
-      throw new MailboxServiceError("Emailable no ha podido comprobar los buzones. El envío espera y lo vuelve a intentar solo.", false);
-    }
-    return body;
+    // Un servidor de correo lento no para la tanda: esa dirección se deja para la siguiente.
+    console.warn(`[buzones] Emailable sigue sin resultado (${response.status}) tras ${EMAILABLE_TRIES} intentos`);
+    throw new MailboxPendingError();
   }
 }
 
@@ -179,7 +186,7 @@ async function checkWithDebounce(email: string, apiKey: string): Promise<Checked
 }
 
 async function checkWithEmailable(email: string, apiKey: string): Promise<Checked> {
-  const { state, reason } = await emailableRequest("verify", apiKey, { email, timeout: "10" });
+  const { state, reason } = await emailableRequest("verify", apiKey, { email, timeout: "5" });
   const why = EMAILABLE_REASONS[String(reason)];
   if (state === "deliverable") return { mailbox: MAILBOX.EXISTS, reason: null };
   if (state === "undeliverable") return { mailbox: MAILBOX.MISSING, reason: why ?? "El buzón no existe" };
@@ -214,11 +221,34 @@ export async function holdUncheckedMailboxes(messages: Queued[]): Promise<boolea
   const access = await getMailboxService();
   if (!access) throw new MailboxServiceError("Falta la clave de Emailable para comprobar los buzones. Añádela en Ajustes y reanuda la campaña.", true);
 
-  await inParallel(unchecked, CONCURRENCY[access.service], async ({ id, contact }) => {
-    const { mailbox, reason } = await checkAndSave(contact, access);
+  const pending = await checkEach(unchecked, access, async ({ id }, { mailbox, reason }) => {
     if (mailbox !== MAILBOX.EXISTS) await hold(id, reason);
   });
+  // Sin resultado no se envía: el resto del lote sale en la próxima pasada, con esos ya comprobados.
+  if (pending > 0) throw new MailboxPendingError();
   return true;
+}
+
+/**
+ * Comprueba y guarda a cada uno. Devuelve cuántos se quedan sin resultado
+ * porque el servicio aún está en ello: no cuentan como fallo.
+ */
+async function checkEach<T extends { contact: Pick<Contact, "id" | "email"> }>(
+  items: T[],
+  access: MailboxAccess,
+  done?: (item: T, checked: Checked) => Promise<void>,
+): Promise<number> {
+  let pending = 0;
+  await inParallel(items, CONCURRENCY[access.service], async (item) => {
+    try {
+      const checked = await checkAndSave(item.contact, access);
+      await done?.(item, checked);
+    } catch (error) {
+      if (!(error instanceof MailboxPendingError)) throw error;
+      pending += 1;
+    }
+  });
+  return pending;
 }
 
 /** Al primer fallo no se empieza ninguna más. */
@@ -302,8 +332,10 @@ export async function checkListMailboxes(listId: string, limit = MAILBOX_CHECKS_
   });
   const picked = sample(members.map((member) => member.contactId), Math.min(limit, MAILBOX_CHECKS_PER_ROUND));
   const contacts = await prisma.contact.findMany({ where: { id: { in: picked } }, select: { id: true, email: true } });
-  await inParallel(contacts, CONCURRENCY[access.service], async (contact) => void (await checkAndSave(contact, access)));
-  return contacts.length;
+  const pending = await checkEach(contacts.map((contact) => ({ contact })), access);
+  // Si ninguna ha dado resultado hay que decirlo: devolver cero se leería como «no queda nadie».
+  if (pending > 0 && pending === contacts.length) throw new MailboxPendingError();
+  return contacts.length - pending;
 }
 
 /** `count` elementos al azar, sin repetir. */
@@ -393,7 +425,11 @@ export async function compareMailboxServices(targets: { email: string; contactId
       try {
         await inParallel(rows.map((row, index) => ({ row, target: targets[index] })), CONCURRENCY[access.service], async ({ row, target }) => {
           const started = Date.now();
-          const checked = await checkMailbox(row.email, access);
+          const checked = await checkMailbox(row.email, access).catch((failure) => {
+            if (failure instanceof MailboxPendingError) return null;
+            throw failure;
+          });
+          if (!checked) return;
           row.results[access.service] = { ...checked, ms: Date.now() - started };
           if (target.contactId && access.service === inUse?.service) await saveMailbox(target.contactId, checked, access.service);
         });

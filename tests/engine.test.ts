@@ -851,13 +851,17 @@ test("Emailable: comprueba, repite cuando se lo piden y avisa de una clave mala"
     assert.equal(target.searchParams.get("api_key"), null, "la clave no viaja en la dirección");
     if (target.pathname === "/v1/account") return json(200, { owner_email: "x@example.com", available_credits: 250 });
     const email = target.searchParams.get("email")!;
-    if (email === slow && (slowTries += 1) < 3) return json(249, { message: "Your request is taking longer than normal." });
+    if (email === slow && (slowTries += 1) < 4) return json(249, { message: "Your request is taking longer than normal." });
     return json(200, email === gone ? { state: "undeliverable", reason: "rejected_email" } : email === risky ? { state: "risky", reason: "low_deliverability" } : { state: "deliverable", reason: "accepted_email" });
   }) as typeof fetch;
 
   assert.equal(await mailboxBalance({ service: "emailable", apiKey: "live_clave" }), 250);
-  assert.equal(await checkListMailboxes(list.id, 10), 4);
+  // La lenta se queda para la tanda siguiente sin parar a las demás.
+  assert.equal(await checkListMailboxes(list.id, 10), 3);
   assert.equal(slowTries, 3);
+  assert.equal((await listMailboxSummary(list.id)).unchecked, 1);
+  slowTries = 5;
+  assert.equal(await checkListMailboxes(list.id, 10), 1);
   const after = await prisma.contact.findMany({ where: { id: { in: contacts.map(({ id }) => id) } } });
   const of = (email: string) => after.find((contact) => contact.email === email)!;
   assert.ok(after.every((contact) => contact.mailboxService === "emailable"));

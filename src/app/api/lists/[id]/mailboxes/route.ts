@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { withWorkerLock } from "@/lib/lock";
-import { MailboxServiceError, checkListMailboxes, listMailboxSummary, mailboxBalance } from "@/lib/mailbox";
+import { MailboxPendingError, MailboxServiceError, checkListMailboxes, listMailboxSummary, mailboxBalance } from "@/lib/mailbox";
 import { getMailboxService } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ async function explained<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof MailboxServiceError) throw new ApiError(error.fatal ? 409 : 503, error.message.replace("El envío espera y lo vuelve a intentar solo.", "Vuelve a intentarlo: lo ya comprobado está guardado."));
+    if (error instanceof MailboxServiceError) throw new ApiError(error.fatal ? 409 : 503, error.message.replace("El envío espera y lo vuelve a intentar solo.", error instanceof MailboxPendingError ? "Vuelve a pulsar en un par de minutos: lo ya comprobado está guardado y repetir no gasta más créditos." : "Vuelve a intentarlo: lo ya comprobado está guardado."));
     throw error;
   }
 }
