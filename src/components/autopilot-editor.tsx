@@ -200,9 +200,9 @@ export function AutopilotEditor({
                 onChange={(event) => patch({ checkMailbox: event.target.checked })}
               />
               <span>
-                Comprobar que cada buzón existe antes de enviar
+                Enviar solo a los buzones que existen
                 <span className="block text-xs text-ink-faint">
-                  Usa un crédito de Emailable por dirección nueva. Los que no existen y los dudosos no reciben el correo. Necesita la clave de Emailable en Ajustes. Solo en envíos por Resend.
+                  Solo reciben el correo los contactos marcados como «Existen». Los dudosos y los que no existen se saltan, sin quitarlos de la lista. A quien falte por comprobar se le comprueba antes de enviarle (un crédito de Emailable por dirección nueva; lo ya comprobado no se vuelve a pagar). Necesita la clave de Emailable en Ajustes. Solo en envíos por Resend.
                 </span>
               </span>
             </label>

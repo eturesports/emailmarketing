@@ -45,7 +45,12 @@ export default async function ListDetailPage({
   const mailbox = wantedMailbox in MAILBOX_LABELS ? (wantedMailbox as keyof typeof MAILBOX_LABELS) : "";
   const memberWhere = { AND: [listMemberWhere(id, search, state), ...(mailbox ? [mailboxMemberWhere(id, mailbox)] : [])] };
 
-  const [mailboxes, mailboxAccess] = await Promise.all([listMailboxSummary(id), getMailboxService()]);
+  const [mailboxes, mailboxAccess, latest] = await Promise.all([
+    listMailboxSummary(id),
+    getMailboxService(),
+    prisma.contact.aggregate({ where: { memberships: { some: { listId: id } }, mailboxResult: { not: null } }, _max: { mailboxCheckedAt: true } }),
+  ]);
+  const lastChecked = latest._max.mailboxCheckedAt;
   const [memberships, found, total, subscribed, campaigns, stateCounts] = await Promise.all([
     prisma.listMembership.findMany({
       where: memberWhere,
@@ -170,6 +175,7 @@ export default async function ListDetailPage({
           connected={mailboxAccess !== null}
           service={MAILBOX_SERVICE_LABELS[mailboxAccess?.service ?? MAIN_MAILBOX_SERVICE]}
           summary={mailboxes}
+          lastChecked={lastChecked ? formatDate(lastChecked) : null}
           current={mailbox}
           hrefs={{
             EXISTS: hrefFor({ buzon: "EXISTS" }),
@@ -251,6 +257,7 @@ export default async function ListDetailPage({
                 },
                 optedOut: listStateOf(contact.status, optedOutAt) === LIST_OPTED_OUT,
                 mailbox: mailboxBadge(contact.mailboxResult, contact.mailboxService),
+                mailboxDate: contact.mailboxResult && contact.mailboxCheckedAt ? formatDate(contact.mailboxCheckedAt) : null,
                 since: formatDate(addedAt),
               }))}
             />

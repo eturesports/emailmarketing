@@ -18,6 +18,8 @@ export type ListMember = {
   optedOut: boolean;
   /** «Comprobado por Emailable», o null si su buzón no se ha comprobado. */
   mailbox: { label: string; tone: "success" | "warning" | "danger" } | null;
+  /** Cuándo se comprobó, ya escrito. */
+  mailboxDate: string | null;
   since: string;
 };
 
@@ -219,7 +221,14 @@ export function ListMembers({ listId, listName, members }: { listId: string; lis
                 <Badge tone={member.status.tone}>{member.status.label}</Badge>
               </Td>
               <Td className="whitespace-nowrap">
-                {member.mailbox ? <Badge tone={member.mailbox.tone}>{member.mailbox.label}</Badge> : <span className="text-xs text-ink-faint">Sin comprobar</span>}
+                {member.mailbox ? (
+                  <>
+                    <Badge tone={member.mailbox.tone}>{member.mailbox.label}</Badge>
+                    {member.mailboxDate ? <span className="mt-0.5 block text-xs text-ink-faint">{member.mailboxDate}</span> : null}
+                  </>
+                ) : (
+                  <span className="text-xs text-ink-faint">Sin comprobar</span>
+                )}
               </Td>
               <Td className="whitespace-nowrap text-xs text-ink-faint">{member.since}</Td>
               <Td className="whitespace-nowrap text-right">

@@ -25,6 +25,7 @@ export function MailboxCheck({
   listName,
   connected,
   service,
+  lastChecked,
   summary: initial,
   current,
   hrefs,
@@ -34,6 +35,8 @@ export function MailboxCheck({
   connected: boolean;
   /** Nombre del servicio que comprueba; Emailable si no hay otro en uso. */
   service: string;
+  /** Fecha de la comprobación más reciente de la lista, ya escrita. Null si no hay ninguna. */
+  lastChecked: string | null;
   summary: MailboxSummary;
   current: string;
   hrefs: Record<Key, string>;
@@ -129,7 +132,7 @@ export function MailboxCheck({
         <div className="min-w-0">
           <h2 className="text-sm font-medium">Buzones</h2>
           <p className="text-xs text-ink-muted">
-            {connected ? `${service} comprueba si cada dirección existe. El resultado vale 90 días y no se paga dos veces.` : `Para saber si cada dirección existe hace falta conectar ${service} en Ajustes.`}
+            {connected ? `${service} comprueba si cada dirección existe. ${lastChecked ? `Última comprobación: ${lastChecked}.` : "Aún no se ha comprobado ninguna."}` : `Para saber si cada dirección existe hace falta conectar ${service} en Ajustes.`}
           </p>
         </div>
         {!connected ? (
