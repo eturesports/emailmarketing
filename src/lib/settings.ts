@@ -56,6 +56,7 @@ export async function hasResendApiKey(): Promise<boolean> {
 const MAILBOX_KEYS: Record<MailboxServiceId, string> = {
   kickbox: SETTING_KEYS.KICKBOX_API_KEY,
   debounce: SETTING_KEYS.DEBOUNCE_API_KEY,
+  emailable: SETTING_KEYS.EMAILABLE_API_KEY,
 };
 
 export type MailboxAccess = { service: MailboxServiceId; apiKey: string };

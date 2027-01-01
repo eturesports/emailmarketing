@@ -131,9 +131,9 @@ export const MAILBOX = { EXISTS: "EXISTS", MISSING: "MISSING", DOUBTFUL: "DOUBTF
 export type Mailbox = (typeof MAILBOX)[keyof typeof MAILBOX];
 
 /** Servicios externos que dicen si un buzón existe. Se usa uno; los demás pueden estar conectados para compararlos. */
-export const MAILBOX_SERVICES = ["kickbox", "debounce"] as const;
+export const MAILBOX_SERVICES = ["kickbox", "debounce", "emailable"] as const;
 export type MailboxServiceId = (typeof MAILBOX_SERVICES)[number];
-export const MAILBOX_SERVICE_LABELS: Record<MailboxServiceId, string> = { kickbox: "Kickbox", debounce: "DeBounce" };
+export const MAILBOX_SERVICE_LABELS: Record<MailboxServiceId, string> = { kickbox: "Kickbox", debounce: "DeBounce", emailable: "Emailable" };
 export const mailboxServiceLabel = (id: string | null | undefined): string =>
   MAILBOX_SERVICE_LABELS[id as MailboxServiceId] ?? MAILBOX_SERVICE_LABELS.kickbox;
 export const MAILBOX_LABELS: Record<Mailbox | "UNCHECKED", string> = {
@@ -307,8 +307,14 @@ export const SETTING_KEYS = {
   TRACKING_DOMAIN: "tracking.domain",
   TRACKING_VERIFIED_AT: "tracking.verifiedAt",
   TRACKING_MODE: "tracking.mode",
+  /** Altas de la web: hasta qué envío se ha leído, cuándo, en qué lista entran y el último fallo. */
+  WEB_LEADS_CURSOR: "web.leadsCursor",
+  WEB_LEADS_AT: "web.leadsAt",
+  WEB_LEADS_LIST: "web.leadsList",
+  WEB_LEADS_ERROR: "web.leadsError",
   KICKBOX_API_KEY: "kickbox.apiKey",
   DEBOUNCE_API_KEY: "debounce.apiKey",
+  EMAILABLE_API_KEY: "emailable.apiKey",
   /** Cuál de los servicios conectados comprueba los buzones. */
   MAILBOX_SERVICE: "mailbox.service",
 } as const;

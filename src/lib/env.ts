@@ -60,6 +60,13 @@ export const env = {
   get cronSecret(): string {
     return optional("CRON_SECRET");
   },
+  /** Dónde lee la web de Eture sus altas de formulario, y la clave para pedirlas. */
+  get webLeadsUrl(): string {
+    return optional("WEB_LEADS_URL");
+  },
+  get webLeadsKey(): string {
+    return optional("WEB_LEADS_KEY");
+  },
   get cronBatchSize(): number {
     const parsed = Number.parseInt(optional("CRON_BATCH_SIZE", "40"), 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 40;

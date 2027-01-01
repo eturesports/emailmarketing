@@ -15,7 +15,7 @@ import { getConnectedMailboxServices, getMailboxService, type MailboxAccess } fr
 const API = "https://api.kickbox.com/v2";
 const VERIFY_TIMEOUT_MS = 8_000;
 /** Peticiones a la vez. DeBounce corta a partir de cinco. */
-const CONCURRENCY: Record<MailboxServiceId, number> = { kickbox: 10, debounce: 4 };
+const CONCURRENCY: Record<MailboxServiceId, number> = { kickbox: 10, debounce: 4, emailable: 10 };
 /** Cuántas se comprueban de una vez, para que quepan en una pasada del envío. */
 export const MAILBOX_CHECKS_PER_ROUND = 30;
 /** Pasado este tiempo, el resultado guardado ya no vale. */
@@ -60,6 +60,9 @@ async function request(path: string, apiKey: string, params: Record<string, stri
   return body;
 }
 
+/** Espera entre repeticiones de Emailable. Los tests la ponen a cero. */
+export const emailableTiming = { retryMs: 2_000 };
+
 const DEBOUNCE_API = "https://api.debounce.io/v1";
 
 /** Motivo según el código de DeBounce. */
@@ -94,8 +97,60 @@ async function debounceRequest(path: string, apiKey: string, params: Record<stri
   return body;
 }
 
+const EMAILABLE_API = "https://api.emailable.com/v1";
+
+/** Motivo según el `reason` de Emailable. */
+const EMAILABLE_REASONS: Record<string, string> = {
+  invalid_email: "El formato no es válido",
+  invalid_domain: "El dominio no existe o no acepta correo",
+  rejected_email: "El buzón no existe",
+  invalid_smtp: "Su servidor ha dado una respuesta no válida",
+  low_quality: "Buzón dudoso: dirección de baja calidad",
+  low_deliverability: "Buzón dudoso: no se puede confirmar que reciba",
+  no_connect: "Buzón dudoso: no se ha podido conectar con su servidor",
+  timeout: "Buzón dudoso: su servidor no ha contestado",
+  unavailable_smtp: "Buzón dudoso: su servidor no estaba disponible",
+  unexpected_error: "Buzón dudoso: la comprobación ha fallado",
+};
+
+/** Cuántas veces se repite una comprobación que Emailable pide repetir (respuesta 249). */
+const EMAILABLE_TRIES = 4;
+
+async function emailableRequest(path: string, apiKey: string, params: Record<string, string> = {}): Promise<Record<string, unknown>> {
+  for (let attempt = 1; ; attempt += 1) {
+    let response: Response;
+    try {
+      // La clave va en la cabecera, no en la dirección, para que no acabe en ningún registro.
+      response = await fetch(`${EMAILABLE_API}/${path}?${new URLSearchParams(params)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS + 12_000),
+      });
+    } catch {
+      throw new MailboxServiceError("Emailable no responde. El envío espera y lo vuelve a intentar solo.", false);
+    }
+    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (response.status === 401 || response.status === 402 || response.status === 403) {
+      const detail = typeof body.message === "string" ? ` (${body.message})` : "";
+      throw new MailboxServiceError(`Emailable ha rechazado la comprobación: revisa la clave y los créditos${detail}.`, true);
+    }
+    // 249: «tarda más de lo normal, vuelve a pedirlo». Repetir no gasta otro crédito.
+    if (response.status === 249 && attempt < EMAILABLE_TRIES) {
+      await new Promise((resolve) => setTimeout(resolve, emailableTiming.retryMs));
+      continue;
+    }
+    if (response.status !== 200) {
+      throw new MailboxServiceError("Emailable no ha podido comprobar los buzones. El envío espera y lo vuelve a intentar solo.", false);
+    }
+    return body;
+  }
+}
+
 /** Créditos que quedan. Sirve también para validar la clave antes de guardarla. */
 export async function mailboxBalance({ service, apiKey }: MailboxAccess): Promise<number | null> {
+  if (service === "emailable") {
+    const { available_credits: credits } = await emailableRequest("account", apiKey);
+    return typeof credits === "number" && Number.isFinite(credits) ? credits : null;
+  }
   const { balance } = service === "debounce" ? await debounceRequest("balance/", apiKey) : await request("balance", apiKey);
   const credits = typeof balance === "string" ? Number(balance) : balance;
   return typeof credits === "number" && Number.isFinite(credits) ? credits : null;
@@ -123,7 +178,17 @@ async function checkWithDebounce(email: string, apiKey: string): Promise<Checked
   throw new MailboxServiceError("DeBounce ha dado una respuesta que no se entiende. No se envía sin comprobar.", true);
 }
 
+async function checkWithEmailable(email: string, apiKey: string): Promise<Checked> {
+  const { state, reason } = await emailableRequest("verify", apiKey, { email, timeout: "10" });
+  const why = EMAILABLE_REASONS[String(reason)];
+  if (state === "deliverable") return { mailbox: MAILBOX.EXISTS, reason: null };
+  if (state === "undeliverable") return { mailbox: MAILBOX.MISSING, reason: why ?? "El buzón no existe" };
+  if (state === "risky" || state === "unknown") return { mailbox: MAILBOX.DOUBTFUL, reason: why ?? "Buzón dudoso" };
+  throw new MailboxServiceError("Emailable ha dado una respuesta que no se entiende. No se envía sin comprobar.", true);
+}
+
 function checkMailbox(email: string, { service, apiKey }: MailboxAccess): Promise<Checked> {
+  if (service === "emailable") return checkWithEmailable(email, apiKey);
   return service === "debounce" ? checkWithDebounce(email, apiKey) : checkWithKickbox(email, apiKey);
 }
 

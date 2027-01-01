@@ -3,6 +3,7 @@ import { runQueue } from "@/lib/sender";
 import { pruneOldBuckets } from "@/lib/quota";
 import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
+import { syncWebLeads } from "@/lib/web-leads";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -48,10 +49,16 @@ async function run(request: NextRequest): Promise<NextResponse> {
   try {
     const result = await runQueue();
     if (!result.busy) await pruneOldBuckets();
+    // Las altas de la web, como mucho cada cuarto de hora. Si la web falla, el envío no se entera.
+    const webLeads = await syncWebLeads().catch((error) => {
+      console.error("[cron] altas de la web", error instanceof Error ? error.message : error);
+      return null;
+    });
     return NextResponse.json({
       ok: true,
       durationMs: Date.now() - started,
       busy: result.busy,
+      webLeads,
       activated: result.activated,
       followUps: result.followUps,
       campaigns: result.processed,

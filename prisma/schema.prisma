@@ -150,7 +150,7 @@ model Contact {
   /// EXISTS | MISSING | DOUBTFUL, según el servicio externo (ver lib/mailbox.ts). Null = sin comprobar.
   mailboxResult      String?
   mailboxCheckedAt   DateTime?
-  /// Qué servicio dio ese resultado: kickbox | debounce.
+  /// Qué servicio dio ese resultado: kickbox | debounce | emailable.
   mailboxService     String?
 
   /// De dónde salió el permiso para escribirle ("Formulario web", "Evento X") y

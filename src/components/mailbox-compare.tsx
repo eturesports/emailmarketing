@@ -50,10 +50,10 @@ export function MailboxCompare({
 
   async function run() {
     const total = Number(count);
-    const names = services.join(" y ");
+    const names = new Intl.ListFormat("es", { type: "conjunction" }).format(services);
     if (
       !window.confirm(
-        `Se comprobarán ${total} direcciones al azar de la lista con ${names}: hasta ${total} créditos en cada uno. Los dos recibirán esas direcciones. ¿Continuar?`,
+        `Se comprobarán ${total} direcciones al azar de la lista con ${names}: hasta ${total} créditos en cada uno. Todos recibirán esas direcciones. ¿Continuar?`,
       )
     )
       return;

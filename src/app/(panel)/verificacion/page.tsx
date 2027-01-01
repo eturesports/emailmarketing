@@ -229,7 +229,7 @@ export default async function VerificationPage({ searchParams }: { searchParams:
         <Card className="mb-4 p-5">
           <h2 className="font-medium text-ink">Comparar plataformas</h2>
           <p className="mb-4 mt-1 text-sm text-ink-muted">
-            Pregunta por las mismas direcciones a {compareServices.map((entry) => MAILBOX_SERVICE_LABELS[entry.service]).join(" y ")} y enseña
+            Pregunta por las mismas direcciones a {new Intl.ListFormat("es", { type: "conjunction" }).format(compareServices.map((entry) => MAILBOX_SERVICE_LABELS[entry.service]))} y enseña
             en qué coinciden. Gasta un crédito por dirección en cada uno.
           </p>
           <MailboxCompare lists={compareLists} services={compareServices.map((entry) => MAILBOX_SERVICE_LABELS[entry.service])} />
@@ -308,7 +308,7 @@ export default async function VerificationPage({ searchParams }: { searchParams:
           <p className="mt-3">
             Las no válidas quedan fuera de los envíos automáticamente. Para saber si un buzón concreto existe, abre
             una <Link href="/listas" className="text-brand hover:underline">lista</Link> y pulsa «Comprobar buzones». Lo hace
-            el servicio conectado en Ajustes (Kickbox o DeBounce), de pago.
+            el servicio conectado en Ajustes (Kickbox, DeBounce o Emailable), de pago.
           </p>
         </Card>
       </div>

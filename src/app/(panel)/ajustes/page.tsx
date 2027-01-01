@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { WebLeadsCard } from "@/components/web-leads-card";
+import { getWebLeadsState } from "@/lib/web-leads";
 import { MAILBOX_SERVICES, MAILBOX_SERVICE_LABELS } from "@/lib/constants";
 import { isPending } from "@/lib/access";
 import Link from "next/link";
@@ -37,6 +39,7 @@ export default async function SettingsPage() {
   ]);
 
   const [trackingMode, mailboxConnected, mailboxInUse] = await Promise.all([getTrackingMode(), getConnectedMailboxServices(), getMailboxService()]);
+  const webLeads = await getWebLeadsState();
   const capacity = await getCapacity(senders);
   const { limit: ceiling } = aggregateCapacity(capacity);
 
@@ -73,6 +76,17 @@ export default async function SettingsPage() {
       </Card>
 
       <Card className="mt-4">
+        <CardHeader title="Altas de la web" description="La lista de todas las personas que se registran en eturesports.com." />
+        <WebLeadsCard
+          canEdit={admin}
+          connected={webLeads.connected}
+          error={webLeads.error}
+          listId={webLeads.listId}
+          lastAt={webLeads.lastAt ? webLeads.lastAt.toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short", timeZone: env.timezone }) : null}
+        />
+      </Card>
+
+      <Card className="mt-4">
         <CardHeader
           title="Comprobar buzones"
           description="Evita rebotes: un servicio externo dice si el buzón existe justo antes de enviar. Conecta uno, o varios para compararlos en Verificación."
@@ -87,7 +101,9 @@ export default async function SettingsPage() {
             note:
               id === "kickbox"
                 ? "La clave se crea en kickbox.com, en API Keys, de tipo Production."
-                : "La clave se crea en app.debounce.io, en API. Al registrarse da 100 comprobaciones gratis.",
+                : id === "debounce"
+                  ? "La clave se crea en app.debounce.io, en API. Al registrarse da 100 comprobaciones gratis."
+                  : "La clave se crea en app.emailable.com, en API. Tiene que ser la secreta que empieza por live_: la que empieza por test_ no comprueba de verdad.",
           }))}
         />
       </Card>

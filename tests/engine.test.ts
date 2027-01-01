@@ -12,8 +12,9 @@ import { hostInlineImages } from "../src/lib/mail-images";
 import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { getMailboxService, setMailboxKey, setMailboxService, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
-import { checkListMailboxes, compareMailboxServices, createListOfExisting, listMailboxSummary } from "../src/lib/mailbox";
+import { MailboxServiceError, checkListMailboxes, compareMailboxServices, createListOfExisting, emailableTiming, listMailboxSummary, mailboxBalance } from "../src/lib/mailbox";
 import { withWorkerLock } from "../src/lib/lock";
+import { WEB_LEADS_LIST_NAME, getWebLeadsState, syncWebLeads } from "../src/lib/web-leads";
 import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
 beforeEach(reset);
@@ -833,4 +834,93 @@ test("comprobar sólo una parte de la lista y crear otra con los que existen", a
   const created = await createListOfExisting(list.id, "Comprobados");
   assert.deepEqual([created.count, created.recent], [9, 1]);
   assert.deepEqual(await listMailboxSummary(created.id), { exists: 9, missing: 0, doubtful: 0, unchecked: 0 });
+});
+
+test("Emailable: comprueba, repite cuando se lo piden y avisa de una clave mala", async () => {
+  emailableTiming.retryMs = 0;
+  await setMailboxKey("emailable", "live_clave");
+  const { contacts, list } = await createCampaign(4);
+  const [gone, risky, slow] = contacts.map(({ email }) => email);
+  let slowTries = 0;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const target = new URL(String(url));
+    assert.equal(target.hostname, "api.emailable.com");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer live_clave");
+    assert.equal(target.searchParams.get("api_key"), null, "la clave no viaja en la dirección");
+    if (target.pathname === "/v1/account") return json(200, { owner_email: "x@example.com", available_credits: 250 });
+    const email = target.searchParams.get("email")!;
+    if (email === slow && (slowTries += 1) < 3) return json(249, { message: "Your request is taking longer than normal." });
+    return json(200, email === gone ? { state: "undeliverable", reason: "rejected_email" } : email === risky ? { state: "risky", reason: "low_deliverability" } : { state: "deliverable", reason: "accepted_email" });
+  }) as typeof fetch;
+
+  assert.equal(await mailboxBalance({ service: "emailable", apiKey: "live_clave" }), 250);
+  assert.equal(await checkListMailboxes(list.id, 10), 4);
+  assert.equal(slowTries, 3);
+  const after = await prisma.contact.findMany({ where: { id: { in: contacts.map(({ id }) => id) } } });
+  const of = (email: string) => after.find((contact) => contact.email === email)!;
+  assert.ok(after.every((contact) => contact.mailboxService === "emailable"));
+  assert.equal(of(gone).mailboxResult, "MISSING");
+  assert.equal(of(risky).mailboxResult, "DOUBTFUL");
+  assert.match(of(risky).verificationReason ?? "", /no se puede confirmar/);
+  assert.equal(of(slow).mailboxResult, "EXISTS");
+
+  globalThis.fetch = (async () => json(403, { message: "Invalid API key" })) as typeof fetch;
+  await assert.rejects(mailboxBalance({ service: "emailable", apiKey: "mala" }), (error: unknown) => error instanceof MailboxServiceError && error.fatal && /Invalid API key/.test(error.message));
+});
+
+test("altas de la web: todas entran en su lista, con permiso sólo quien marcó la newsletter", async () => {
+  process.env.WEB_LEADS_URL = "https://web.test/api/automation/leads";
+  process.env.WEB_LEADS_KEY = "clave-web";
+  const known = await prisma.contact.create({ data: { email: "known@example.com", firstName: "Ana", consentSource: "Evento", consentAt: new Date("2026-01-01") } });
+  await prisma.suppression.create({ data: { email: "gone@example.com", status: "UNSUBSCRIBED" } });
+  const lead = (id: number, email: string, newsletter: boolean, extra: Record<string, unknown> = {}) => ({
+    id, form: "contact", formLabel: "Contacto", locale: "es", firstName: "Nombre", lastName: "Apellido", email, phone: "", newsletter, receivedAt: "2026-12-30T10:00:00.000Z", ...extra,
+  });
+  const pages: Record<string, unknown[]> = {
+    "0": [lead(1, "News@Example.com ", true), lead(2, "plain@example.com", false), lead(3, "known@example.com", true, { firstName: "Otra", phone: "+34600" }), lead(4, "no es un correo", true), lead(5, "gone@example.com", true)],
+    "5": [],
+    "9": [lead(12, "plain@example.com", true, { formLabel: "Newsletter" })],
+  };
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const target = new URL(String(url));
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer clave-web");
+    asked.push(target.searchParams.get("after")!);
+    return json(200, { leads: pages[target.searchParams.get("after")!] ?? [] });
+  }) as typeof fetch;
+
+  assert.deepEqual(await syncWebLeads(), { read: 5, created: 3, withConsent: 3 });
+  assert.equal(await syncWebLeads(), null, "no vuelve a preguntar antes de un cuarto de hora");
+  assert.deepEqual(asked, ["0"]);
+
+  const list = await prisma.contactList.findUniqueOrThrow({ where: { name: WEB_LEADS_LIST_NAME }, include: { memberships: true } });
+  assert.equal(list.memberships.length, 4);
+  const of = (email: string) => prisma.contact.findUniqueOrThrow({ where: { email } });
+  const news = await of("news@example.com");
+  assert.equal(news.consentSource, "Web: casilla de newsletter (Contacto)");
+  assert.equal(news.consentAt?.toISOString(), "2026-12-30T10:00:00.000Z");
+  assert.equal(news.source, "api");
+  const plain = await of("plain@example.com");
+  assert.equal(plain.consentSource, null, "sin casilla no hay permiso");
+  assert.equal(plain.consentAt, null);
+  const same = await of("known@example.com");
+  assert.equal(same.id, known.id);
+  assert.equal(same.firstName, "Ana", "lo que ya se sabía no se pisa");
+  assert.equal(same.phone, "+34600");
+  assert.equal(same.consentSource, "Evento");
+  assert.equal((await of("gone@example.com")).status, "UNSUBSCRIBED", "una baja borrada no vuelve como suscrita");
+
+  // La siguiente lectura sigue desde el último envío y da el permiso a quien lo marca después.
+  await prisma.setting.update({ where: { key: "web.leadsCursor" }, data: { value: "9" } });
+  assert.deepEqual(await syncWebLeads(true), { read: 1, created: 0, withConsent: 1 });
+  assert.equal((await of("plain@example.com")).consentSource, "Web: casilla de newsletter (Newsletter)");
+  assert.equal((await getWebLeadsState()).error, null);
+
+  // Un fallo queda apuntado y no mueve el punto de lectura.
+  globalThis.fetch = (async () => json(401, {})) as typeof fetch;
+  await assert.rejects(syncWebLeads(true), /rechazado la clave/);
+  assert.match((await getWebLeadsState()).error ?? "", /rechazado la clave/);
+  assert.equal((await prisma.setting.findUniqueOrThrow({ where: { key: "web.leadsCursor" } })).value, "12");
+  delete process.env.WEB_LEADS_URL;
+  delete process.env.WEB_LEADS_KEY;
 });
