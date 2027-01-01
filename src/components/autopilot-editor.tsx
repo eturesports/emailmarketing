@@ -2,6 +2,7 @@
 
 import { AUTOPILOT_DAYS, AUTOPILOT_ZONES, type Autopilot, allDayAutopilot, defaultAutopilot, estimateText, hourLabel } from "@/lib/autopilot";
 import { formatNumber } from "@/lib/utils";
+import { Select } from "./select";
 
 /** De media en media hora, de 00:00 a 24:00. */
 const HALF_HOURS = Array.from({ length: 49 }, (_, index) => index / 2);
@@ -82,7 +83,7 @@ export function AutopilotEditor({
                   <input type="checkbox" className="size-4 shrink-0 accent-brand" checked={day.on} onChange={(event) => patchDay(index, { on: event.target.checked })} />
                   <span className="truncate">{name}</span>
                 </label>
-                <select
+                <Select bare
                   aria-label={`${name}: hora de inicio`}
                   className={`${TIME} w-[5.25rem]`}
                   disabled={!day.on}
@@ -94,9 +95,9 @@ export function AutopilotEditor({
                       {hourLabel(hour)}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <span className={`text-sm ${day.on ? "text-ink-muted" : "text-ink-faint"}`}>a</span>
-                <select
+                <Select bare
                   aria-label={`${name}: hora de fin`}
                   className={`${TIME} w-[5.25rem]`}
                   disabled={!day.on}
@@ -108,7 +109,7 @@ export function AutopilotEditor({
                       {hourLabel(hour)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             );
           })}
@@ -125,7 +126,7 @@ export function AutopilotEditor({
               : `Copiar el horario del ${AUTOPILOT_DAYS[sourceIndex].toLowerCase()} (${hourLabel(source.from)} a ${hourLabel(source.to)}) a todos los días`}
           </button>
         ) : null}
-        <select
+        <Select bare
           aria-label="Zona horaria"
           className="tap mt-3 h-10 w-full rounded-xl border-0 bg-surface-3 px-3 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand"
           value={autopilot.timezone}
@@ -136,7 +137,7 @@ export function AutopilotEditor({
               {zone.label}
             </option>
           ))}
-        </select>
+        </Select>
       </fieldset>
 
       <div className="min-w-0 space-y-5">
@@ -173,14 +174,14 @@ export function AutopilotEditor({
               <label htmlFor="autopilot-pace" className="min-w-0 flex-1 text-sm">
                 Espera entre correos
               </label>
-              <select id="autopilot-pace" className={`${TIME} w-36`} value={String(ratePerHour)} onChange={(event) => onRate(Number(event.target.value))}>
+              <Select bare id="autopilot-pace" className={`${TIME} w-36`} value={String(ratePerHour)} onChange={(event) => onRate(Number(event.target.value))}>
                 {PACES.some((pace) => pace.rate === ratePerHour) ? null : <option value={ratePerHour}>{formatNumber(ratePerHour)} por hora</option>}
                 {PACES.map((pace) => (
                   <option key={pace.rate} value={pace.rate}>
                     {pace.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <label className="flex items-start gap-2 text-sm">
               <input

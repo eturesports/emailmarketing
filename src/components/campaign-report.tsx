@@ -8,6 +8,7 @@ import { LiveRefresh } from "./live-refresh";
 import { IconCursor, IconEye, IconPause, IconPlay, IconSend } from "./icons";
 import { CAMPAIGN_STATUS, RECIPIENT_STATUS_LABELS, type RecipientStatus } from "@/lib/constants";
 import { formatDateTime, formatNumber, formatPercent, rate } from "@/lib/utils";
+import { Select } from "./select";
 
 export type ReportCampaign = {
   id: string;
@@ -215,11 +216,11 @@ export function CampaignReport({
           title="Destinatarios"
           description={`Mostrando ${formatNumber(visible.length)} de ${formatNumber(campaign.totalRecipients)}.`}
           action={
-            <select
+            <Select
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               aria-label="Filtrar destinatarios por estado"
-              className="field w-auto py-1 text-xs"
+              className="w-auto py-1 text-xs"
             >
               <option value="">Todos</option>
               {Object.entries(RECIPIENT_STATUS_LABELS).map(([value, label]) => (
@@ -227,7 +228,7 @@ export function CampaignReport({
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           }
         />
 

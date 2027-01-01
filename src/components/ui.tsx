@@ -239,15 +239,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
   },
 );
 
-export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
-  function Select({ className, children, ...props }, ref) {
-    return (
-      <select ref={ref} className={cn("field appearance-none pr-8", className)} {...props}>
-        {children}
-      </select>
-    );
-  },
-);
+export { Select } from "./select";
 
 export function Checkbox({
   label,

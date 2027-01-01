@@ -15,6 +15,7 @@ import {
   IconLink,
   IconNumbers,
 } from "./icons";
+import { Select } from "./select";
 
 export type MergeOption = { key: string; label: string };
 type TemplateOption = { id: string; name: string; subject: string; html: string };
@@ -242,7 +243,7 @@ export function RichEditor({
           <IconImage size={17} />
         </button>
 {fields.length > 0 ? (
-                <select
+                <Select bare
           aria-label="Insertar un dato del contacto"
           title="Dato del contacto"
           className={`${PICKER} w-[4.5rem] font-mono`}
@@ -262,13 +263,13 @@ export function RichEditor({
               {field.label}
             </option>
           ))}
-        </select>
+        </Select>
         ) : null}
 
         {visual ? (
           <>
             <span className={DIVIDER} />
-            <select aria-label="Tipo de letra" title="Tipo de letra" className={`${PICKER} w-[5.5rem]`} defaultValue="" onChange={(event) => event.target.value && run("fontName", event.target.value)}>
+            <Select bare aria-label="Tipo de letra" title="Tipo de letra" className={`${PICKER} w-[5.5rem]`} defaultValue="" onChange={(event) => event.target.value && run("fontName", event.target.value)}>
               <option value="" disabled>
                 Letra
               </option>
@@ -277,8 +278,8 @@ export function RichEditor({
                   {font.label}
                 </option>
               ))}
-            </select>
-            <select aria-label="Tamaño de letra" title="Tamaño de letra" className={`${PICKER} w-24`} defaultValue="" onChange={(event) => event.target.value && run("fontSize", event.target.value)}>
+            </Select>
+            <Select bare aria-label="Tamaño de letra" title="Tamaño de letra" className={`${PICKER} w-24`} defaultValue="" onChange={(event) => event.target.value && run("fontSize", event.target.value)}>
               <option value="" disabled>
                 Tamaño
               </option>
@@ -287,7 +288,7 @@ export function RichEditor({
                   {size.label}
                 </option>
               ))}
-            </select>
+            </Select>
             <span className={DIVIDER} />
             <button type="button" className={TOOL} title="Lista numerada" aria-label="Lista numerada" onMouseDown={keep} onClick={() => run("insertOrderedList")}>
               <IconNumbers size={17} />

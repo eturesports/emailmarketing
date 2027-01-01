@@ -25,6 +25,7 @@ import {
 } from "@/lib/contact-view";
 import { ColumnPicker, ContactViews, FilterBuilder, type SavedViewOption } from "./contact-views";
 import { ContactDrawer } from "./contact-drawer";
+import { Modal } from "./modal";
 import { CONTACT_KINDS, isContactKind } from "@/lib/contact-kind";
 
 export type ContactRow = {
@@ -90,6 +91,8 @@ export function ContactsTable({
   // Con la tabla filtrada por una lista, lo normal es querer actuar sobre esa.
   const [bulkList, setBulkList] = useState(filters.listId);
   const [bulkKind, setBulkKind] = useState("");
+  // Crear una lista con los seleccionados, sin salir de la tabla.
+  const [newList, setNewList] = useState<{ name: string; busy: boolean; error: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -233,8 +236,85 @@ export function ContactsTable({
     startTransition(() => router.refresh());
   }
 
+  async function createListWithSelected() {
+    if (!newList || newList.busy) return;
+    const name = newList.name.trim();
+    if (!name) return setNewList({ ...newList, error: "Ponle un nombre a la lista." });
+    setNewList({ ...newList, busy: true, error: null });
+    const fail = (message: string) => setNewList({ name: newList.name, busy: false, error: message });
+    const count = selected.size;
+
+    const created = await fetch("/api/lists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await created.json().catch(() => ({}));
+    if (!created.ok) return fail(data.error ?? "No se ha podido crear la lista.");
+
+    const added = await fetch("/api/contacts/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: [...selected], action: "addToList", listId: data.list.id }),
+    });
+    if (!added.ok) {
+      const detail = await added.json().catch(() => ({}));
+      return fail(`La lista «${name}» se ha creado, pero no se han podido añadir los contactos. ${detail.error ?? ""}`.trim());
+    }
+
+    setNewList(null);
+    setSelected(new Set());
+    setError(null);
+    setNotice(`Lista «${name}» creada con ${count} ${count === 1 ? "contacto" : "contactos"}.`);
+    startTransition(() => router.refresh());
+  }
+
   return (
     <div className="space-y-4">
+      {newList ? (
+        <Modal
+          title="Crear lista con los seleccionados"
+          onClose={() => (newList.busy ? undefined : setNewList(null))}
+          footer={
+            <>
+              <Button variant="ghost" disabled={newList.busy} onClick={() => setNewList(null)}>
+                Cancelar
+              </Button>
+              <Button disabled={newList.busy || !newList.name.trim()} onClick={createListWithSelected}>
+                {newList.busy ? "Creando…" : `Crear y añadir ${selected.size}`}
+              </Button>
+            </>
+          }
+        >
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void createListWithSelected();
+            }}
+          >
+            <label className="label" htmlFor="new-list-name">
+              Nombre de la lista
+            </label>
+            <Input
+              id="new-list-name"
+              autoFocus
+              maxLength={120}
+              value={newList.name}
+              onChange={(event) => setNewList({ ...newList, name: event.target.value, error: null })}
+            />
+            <p className="text-sm text-ink-muted">
+              Se crea la lista y se {selected.size === 1 ? "añade el contacto seleccionado" : `añaden los ${selected.size} contactos seleccionados`}. Siguen también en sus otras listas.
+            </p>
+            {newList.error ? (
+              <p role="alert" className="text-sm text-danger">
+                {newList.error}
+              </p>
+            ) : null}
+          </form>
+        </Modal>
+      ) : null}
+
       {openId ? <ContactDrawer id={openId} onClose={closeDrawer} /> : null}
 
       <ContactViews views={views} currentQuery={queryString} />
@@ -366,11 +446,15 @@ export function ContactsTable({
 
           <Select
             value={bulkList}
-            onChange={(event) => setBulkList(event.target.value)}
+            onChange={(event) => {
+              if (event.target.value === "__new") setNewList({ name: "", busy: false, error: null });
+              else setBulkList(event.target.value);
+            }}
             aria-label="Lista de destino"
             className="w-auto min-w-[150px]"
           >
             <option value="">Elegir lista…</option>
+            <option value="__new">+ Crear lista nueva…</option>
             {lists.map((list) => (
               <option key={list.id} value={list.id}>
                 {list.name}

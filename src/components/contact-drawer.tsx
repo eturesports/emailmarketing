@@ -8,6 +8,7 @@ import { Badge, Spinner } from "./ui";
 import { NotesPanel, type NoteItem } from "./notes-panel";
 import { CONTACT_STATUS, CONTACT_STATUS_LABELS, type ContactStatus } from "@/lib/constants";
 import { formatDate, formatDateTime } from "@/lib/utils";
+import { Select } from "./select";
 
 type PanelData = {
   contact: {
@@ -195,7 +196,7 @@ export function ContactDrawer({ id, onClose }: { id: string; onClose: () => void
                 <div className="grid grid-cols-[110px_1fr] items-center gap-2">
                   <dt className="text-xs text-ink-muted">Tipo</dt>
                   <dd>
-                    <select
+                    <Select bare
                       aria-label="Tipo de contacto"
                       value={contact.kind ?? ""}
                       onChange={(event) => saveKind(event.target.value)}
@@ -207,7 +208,7 @@ export function ContactDrawer({ id, onClose }: { id: string; onClose: () => void
                           {kind.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </dd>
                 </div>
                 {EDITABLE.map((field) => (
