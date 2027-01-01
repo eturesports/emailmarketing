@@ -32,7 +32,7 @@ export function MailboxCheck({
   listId: string;
   listName: string;
   connected: boolean;
-  /** Nombre del servicio que comprueba: Kickbox o DeBounce. */
+  /** Nombre del servicio que comprueba; Emailable si no hay otro en uso. */
   service: string;
   summary: MailboxSummary;
   current: string;
@@ -129,7 +129,7 @@ export function MailboxCheck({
         <div className="min-w-0">
           <h2 className="text-sm font-medium">Buzones</h2>
           <p className="text-xs text-ink-muted">
-            {connected ? `${service} comprueba si cada dirección existe. El resultado vale 90 días y no se paga dos veces.` : "Para saber si cada dirección existe hace falta conectar un servicio de comprobación en Ajustes."}
+            {connected ? `${service} comprueba si cada dirección existe. El resultado vale 90 días y no se paga dos veces.` : `Para saber si cada dirección existe hace falta conectar ${service} en Ajustes.`}
           </p>
         </div>
         {!connected ? (

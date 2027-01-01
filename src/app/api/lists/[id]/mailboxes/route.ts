@@ -37,7 +37,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   return handleApi(async () => {
     const id = await open(params);
     const access = await getMailboxService();
-    if (!access) throw new ApiError(409, "Falta la clave del servicio que comprueba los buzones. Un administrador puede añadirla en Ajustes.");
+    if (!access) throw new ApiError(409, "Falta la clave de Emailable. Un administrador puede añadirla en Ajustes.");
     const [summary, balance] = await Promise.all([listMailboxSummary(id), explained(() => mailboxBalance(access))]);
     return { summary, balance };
   });

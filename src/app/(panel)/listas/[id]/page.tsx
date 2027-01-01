@@ -11,7 +11,7 @@ import { ListMembers } from "@/components/list-members";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
 import { MailboxCheck } from "@/components/mailbox-check";
 import { RetireButtons } from "@/components/address-remover";
-import { CONTACT_STATUS, MAILBOX_LABELS, mailboxServiceLabel } from "@/lib/constants";
+import { CONTACT_STATUS, MAILBOX_LABELS, MAILBOX_SERVICE_LABELS, MAIN_MAILBOX_SERVICE } from "@/lib/constants";
 import { listMailboxSummary, mailboxMemberWhere } from "@/lib/mailbox";
 import { getMailboxService } from "@/lib/settings";
 import { LIST_OPTED_OUT, LIST_STATES, listMemberWhere, listStateOf } from "@/lib/list-membership";
@@ -168,7 +168,7 @@ export default async function ListDetailPage({
           listId={list.id}
           listName={list.name}
           connected={mailboxAccess !== null}
-          service={mailboxServiceLabel(mailboxAccess?.service)}
+          service={MAILBOX_SERVICE_LABELS[mailboxAccess?.service ?? MAIN_MAILBOX_SERVICE]}
           summary={mailboxes}
           current={mailbox}
           hrefs={{

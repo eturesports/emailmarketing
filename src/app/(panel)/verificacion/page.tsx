@@ -308,7 +308,7 @@ export default async function VerificationPage({ searchParams }: { searchParams:
           <p className="mt-3">
             Las no válidas quedan fuera de los envíos automáticamente. Para saber si un buzón concreto existe, abre
             una <Link href="/listas" className="text-brand hover:underline">lista</Link> y pulsa «Comprobar buzones». Lo hace
-            el servicio conectado en Ajustes (Kickbox, DeBounce o Emailable), de pago.
+            Emailable, un servicio externo de pago.
           </p>
         </Card>
       </div>

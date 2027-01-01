@@ -212,7 +212,7 @@ export async function holdUncheckedMailboxes(messages: Queued[]): Promise<boolea
   if (unchecked.length === 0) return true;
 
   const access = await getMailboxService();
-  if (!access) throw new MailboxServiceError("Falta la clave del servicio que comprueba los buzones. Añádela en Ajustes y reanuda la campaña.", true);
+  if (!access) throw new MailboxServiceError("Falta la clave de Emailable para comprobar los buzones. Añádela en Ajustes y reanuda la campaña.", true);
 
   await inParallel(unchecked, CONCURRENCY[access.service], async ({ id, contact }) => {
     const { mailbox, reason } = await checkAndSave(contact, access);
@@ -295,7 +295,7 @@ export async function listMailboxSummary(listId: string): Promise<MailboxSummary
 /** Comprueba al azar una tanda de los que faltan en la lista, `limit` como mucho. Devuelve cuántos. */
 export async function checkListMailboxes(listId: string, limit = MAILBOX_CHECKS_PER_ROUND): Promise<number> {
   const access = await getMailboxService();
-  if (!access) throw new MailboxServiceError("Falta la clave del servicio que comprueba los buzones. Un administrador puede añadirla en Ajustes.", true);
+  if (!access) throw new MailboxServiceError("Falta la clave de Emailable. Un administrador puede añadirla en Ajustes.", true);
   const members = await prisma.listMembership.findMany({
     where: mailboxMemberWhere(listId, "UNCHECKED"),
     select: { contactId: true },

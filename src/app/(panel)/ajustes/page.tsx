@@ -89,7 +89,7 @@ export default async function SettingsPage() {
       <Card className="mt-4">
         <CardHeader
           title="Comprobar buzones"
-          description="Evita rebotes: un servicio externo dice si el buzón existe justo antes de enviar. Conecta uno, o varios para compararlos en Verificación."
+          description="Evita rebotes: Emailable dice si el buzón existe justo antes de enviar. Kickbox y DeBounce quedan como alternativas."
         />
         <MailboxServicesForm
           canEdit={admin}
@@ -100,10 +100,10 @@ export default async function SettingsPage() {
             configured: mailboxConnected.some((entry) => entry.service === id),
             note:
               id === "kickbox"
-                ? "La clave se crea en kickbox.com, en API Keys, de tipo Production."
+                ? "Alternativa. La clave se crea en kickbox.com, en API Keys, de tipo Production."
                 : id === "debounce"
-                  ? "La clave se crea en app.debounce.io, en API. Al registrarse da 100 comprobaciones gratis."
-                  : "La clave se crea en app.emailable.com, en API. Tiene que ser la secreta que empieza por live_: la que empieza por test_ no comprueba de verdad.",
+                  ? "Alternativa. La clave se crea en app.debounce.io, en API."
+                  : "El servicio de Eture. La clave se crea en app.emailable.com, en API. Tiene que ser la secreta que empieza por live_: la que empieza por test_ no comprueba de verdad.",
           }))}
         />
       </Card>

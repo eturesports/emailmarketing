@@ -130,8 +130,13 @@ export const VERIFICATION = {
 export const MAILBOX = { EXISTS: "EXISTS", MISSING: "MISSING", DOUBTFUL: "DOUBTFUL" } as const;
 export type Mailbox = (typeof MAILBOX)[keyof typeof MAILBOX];
 
-/** Servicios externos que dicen si un buzón existe. Se usa uno; los demás pueden estar conectados para compararlos. */
-export const MAILBOX_SERVICES = ["kickbox", "debounce", "emailable"] as const;
+/**
+ * Servicios externos que dicen si un buzón existe. Se usa uno; los demás pueden
+ * estar conectados para compararlos. El primero es el de Eture: manda si está
+ * conectado y nadie ha elegido otro.
+ */
+export const MAILBOX_SERVICES = ["emailable", "kickbox", "debounce"] as const;
+export const MAIN_MAILBOX_SERVICE: MailboxServiceId = "emailable";
 export type MailboxServiceId = (typeof MAILBOX_SERVICES)[number];
 export const MAILBOX_SERVICE_LABELS: Record<MailboxServiceId, string> = { kickbox: "Kickbox", debounce: "DeBounce", emailable: "Emailable" };
 export const mailboxServiceLabel = (id: string | null | undefined): string =>

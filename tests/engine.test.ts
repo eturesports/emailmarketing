@@ -838,7 +838,9 @@ test("comprobar sólo una parte de la lista y crear otra con los que existen", a
 
 test("Emailable: comprueba, repite cuando se lo piden y avisa de una clave mala", async () => {
   emailableTiming.retryMs = 0;
+  await setMailboxKey("kickbox", "clave-k");
   await setMailboxKey("emailable", "live_clave");
+  assert.equal((await getMailboxService())?.service, "emailable", "conectado y sin elegir otro, manda Emailable");
   const { contacts, list } = await createCampaign(4);
   const [gone, risky, slow] = contacts.map(({ email }) => email);
   let slowTries = 0;
