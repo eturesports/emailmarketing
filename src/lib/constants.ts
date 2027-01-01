@@ -136,6 +136,14 @@ export type Mailbox = (typeof MAILBOX)[keyof typeof MAILBOX];
  * conectado y nadie ha elegido otro.
  */
 export const MAILBOX_SERVICES = ["emailable", "kickbox", "debounce"] as const;
+/** La etiqueta de un buzón comprobado: siempre dice quién lo comprobó. */
+export function mailboxBadge(result: string | null | undefined, service: string | null | undefined): { label: string; tone: "success" | "warning" | "danger" } | null {
+  if (!result) return null;
+  const by = `Comprobado por ${mailboxServiceLabel(service)}`;
+  if (result === MAILBOX.EXISTS) return { label: by, tone: "success" };
+  return result === MAILBOX.DOUBTFUL ? { label: `${by}: dudoso`, tone: "warning" } : { label: `${by}: no existe`, tone: "danger" };
+}
+
 export const MAIN_MAILBOX_SERVICE: MailboxServiceId = "emailable";
 export type MailboxServiceId = (typeof MAILBOX_SERVICES)[number];
 export const MAILBOX_SERVICE_LABELS: Record<MailboxServiceId, string> = { kickbox: "Kickbox", debounce: "DeBounce", emailable: "Emailable" };

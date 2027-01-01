@@ -148,7 +148,7 @@ export function AddressRemover({ canDelete }: { canDelete: boolean }) {
         setChecked(null);
         setText("");
         setSaved(
-          `Guardado: ${plural(result.contacts, "contacto etiquetado", "contactos etiquetados")} con el resultado de Kickbox (${formatNumber(result.valid)} verificados, ${formatNumber(result.risky)} dudosos, ${formatNumber(result.invalid)} que no existen).`,
+          `Guardado: ${plural(result.contacts, "contacto etiquetado", "contactos etiquetados")} con el resultado del fichero (${formatNumber(result.valid)} verificados, ${formatNumber(result.risky)} dudosos, ${formatNumber(result.invalid)} que no existen).`,
         );
         router.refresh();
       }
@@ -166,7 +166,7 @@ export function AddressRemover({ canDelete }: { canDelete: boolean }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="label mb-0" htmlFor="retire-text">
-          Resultados de Kickbox
+          Resultados de Emailable
         </label>
         <label className="cursor-pointer text-sm text-brand hover:underline">
           Subir el CSV
@@ -186,7 +186,7 @@ export function AddressRemover({ canDelete }: { canDelete: boolean }) {
         id="retire-text"
         rows={5}
         value={text}
-        placeholder="Sube o pega aquí el CSV de resultados de Kickbox. También vale una lista de direcciones que no existen, una por línea."
+        placeholder="Sube o pega aquí el CSV de resultados de Emailable (el de Kickbox también vale). También vale una lista de direcciones que no existen, una por línea."
         onChange={(event) => setText(event.target.value)}
       />
       <Button type="button" variant="secondary" disabled={busy || !text.trim()} onClick={() => send("preview")}>
@@ -202,7 +202,7 @@ export function AddressRemover({ canDelete }: { canDelete: boolean }) {
       {current && "mode" in current ? (
         <div className="space-y-3 rounded-xl border border-line p-4">
           <p className="text-sm text-ink-muted">
-            Es un fichero de Kickbox con {plural(current.given, "dirección", "direcciones")}.{" "}
+            Es un fichero de resultados con {plural(current.given, "dirección", "direcciones")}.{" "}
             {current.contacts === 0
               ? "Ninguna está en la agenda."
               : `${plural(current.contacts, "está", "están")} en la agenda: ${formatNumber(current.valid)} verificadas, ${formatNumber(current.risky)} dudosas y ${formatNumber(current.invalid)} que no existen.`}

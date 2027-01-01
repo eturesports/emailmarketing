@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     // Un CSV de resultados de Kickbox: se cuenta o se guarda lo que dice de cada contacto.
     const kickbox = text ? parseKickboxResults(text) : null;
     if (action === "kickbox" || (action === "preview" && kickbox && !source)) {
-      if (!kickbox || kickbox.length === 0) throw new ApiError(400, "No es un fichero de resultados de Kickbox: faltan las columnas de dirección y resultado.");
+      if (!kickbox || kickbox.length === 0) throw new ApiError(400, "No es un fichero de resultados de Emailable ni de Kickbox: faltan las columnas de dirección y resultado.");
       return { mode: "kickbox", ...(await applyKickboxResults(kickbox, action === "kickbox")) };
     }
 

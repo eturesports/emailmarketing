@@ -47,10 +47,8 @@ export type ContactRow = {
   hasConsent: boolean;
   verification: string;
   verificationReason: string | null;
-  /** Lo que dijo Kickbox de su buzón: EXISTS, MISSING o DOUBTFUL. Null si no se ha comprobado. */
-  mailbox: string | null;
-  /** Nombre del servicio que lo comprobó. */
-  mailboxService: string;
+  /** La etiqueta de su buzón («Comprobado por Emailable»). Null si no se ha comprobado. */
+  mailbox: { label: string; tone: "success" | "warning" | "danger" } | null;
   createdAt: string;
   lists: Array<{ id: string; name: string; color: string }>;
 };
@@ -398,7 +396,7 @@ export function ContactsTable({
                 {label}
               </option>
             ))}
-            <option value="KICKBOX">Buzón comprobado</option>
+            <option value="KICKBOX">Buzón comprobado (Emailable o Kickbox)</option>
           </Select>
 
           <Select
@@ -552,6 +550,7 @@ export function ContactsTable({
                   {show("pais") ? SortTh({ column: "pais", children: "País" }) : null}
                   {show("listas") ? <Th>Listas</Th> : null}
                   {show("estado") ? SortTh({ column: "estado", children: "Estado" }) : null}
+                  {show("buzon") ? <Th>Buzón</Th> : null}
                   {show("direccion") ? <Th>Dirección</Th> : null}
                   {show("permiso") ? <Th>Origen del permiso</Th> : null}
                   {show("ultimo") ? SortTh({ column: "ultimo", children: "Último envío" }) : null}
@@ -590,13 +589,9 @@ export function ContactsTable({
                             <span className="block truncate text-xs text-ink-faint">{contact.email}</span>
                           ) : null}
                         </Link>
-                        {contact.mailbox ? (
-                          <span title={contact.mailbox === "EXISTS" ? `${contact.mailboxService} confirma que el buzón existe` : (contact.verificationReason ?? undefined)} className="mt-1 inline-block">
-                            <Badge tone={contact.mailbox === "EXISTS" ? "success" : contact.mailbox === "DOUBTFUL" ? "warning" : "danger"}>
-                              {contact.mailbox === "EXISTS"
-                                ? `Verificado con ${contact.mailboxService}`
-                                : `${contact.mailboxService}: ${contact.mailbox === "DOUBTFUL" ? "dudoso" : "no existe"}`}
-                            </Badge>
+                        {contact.mailbox && !show("buzon") ? (
+                          <span title={contact.mailbox.tone === "success" ? undefined : (contact.verificationReason ?? undefined)} className="mt-1 inline-block">
+                            <Badge tone={contact.mailbox.tone}>{contact.mailbox.label}</Badge>
                           </span>
                         ) : null}
                       </Td>
@@ -667,6 +662,17 @@ export function ContactsTable({
                             <span className="ml-1" title="Falta el origen o la fecha del permiso: no recibe campañas.">
                               <Badge tone="warning">Sin permiso</Badge>
                             </span>
+                          )}
+                        </Td>
+                      ) : null}
+                      {show("buzon") ? (
+                        <Td className="whitespace-nowrap">
+                          {contact.mailbox ? (
+                            <span title={contact.mailbox.tone === "success" ? undefined : (contact.verificationReason ?? undefined)}>
+                              <Badge tone={contact.mailbox.tone}>{contact.mailbox.label}</Badge>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-ink-faint">Sin comprobar</span>
                           )}
                         </Td>
                       ) : null}

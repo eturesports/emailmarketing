@@ -14,6 +14,7 @@ export const CONTACT_COLUMNS = [
   { key: "pais", label: "País" },
   { key: "listas", label: "Listas" },
   { key: "estado", label: "Estado" },
+  { key: "buzon", label: "Buzón comprobado" },
   { key: "direccion", label: "Dirección" },
   { key: "permiso", label: "Origen del permiso" },
   { key: "ultimo", label: "Último envío" },
@@ -22,7 +23,7 @@ export const CONTACT_COLUMNS = [
 
 export type ContactColumn = (typeof CONTACT_COLUMNS)[number]["key"];
 
-export const DEFAULT_COLUMNS: ContactColumn[] = ["tipo", "empresa", "equipo", "liga", "cargo", "telefono", "estado"];
+export const DEFAULT_COLUMNS: ContactColumn[] = ["tipo", "empresa", "equipo", "liga", "cargo", "telefono", "estado", "buzon"];
 
 const KEYS = new Set<string>(CONTACT_COLUMNS.map((column) => column.key));
 

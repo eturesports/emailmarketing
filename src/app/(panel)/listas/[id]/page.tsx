@@ -11,7 +11,7 @@ import { ListMembers } from "@/components/list-members";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
 import { MailboxCheck } from "@/components/mailbox-check";
 import { RetireButtons } from "@/components/address-remover";
-import { CONTACT_STATUS, MAILBOX_LABELS, MAILBOX_SERVICE_LABELS, MAIN_MAILBOX_SERVICE } from "@/lib/constants";
+import { CONTACT_STATUS, MAILBOX_LABELS, MAILBOX_SERVICE_LABELS, MAIN_MAILBOX_SERVICE, mailboxBadge } from "@/lib/constants";
 import { listMailboxSummary, mailboxMemberWhere } from "@/lib/mailbox";
 import { getMailboxService } from "@/lib/settings";
 import { LIST_OPTED_OUT, LIST_STATES, listMemberWhere, listStateOf } from "@/lib/list-membership";
@@ -250,6 +250,7 @@ export default async function ListDetailPage({
                   tone: STATE_TONES[listStateOf(contact.status, optedOutAt)] ?? ("neutral" as const),
                 },
                 optedOut: listStateOf(contact.status, optedOutAt) === LIST_OPTED_OUT,
+                mailbox: mailboxBadge(contact.mailboxResult, contact.mailboxService),
                 since: formatDate(addedAt),
               }))}
             />

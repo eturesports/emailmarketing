@@ -200,9 +200,9 @@ export default async function VerificationPage({ searchParams }: { searchParams:
 
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
-          <h2 className="font-medium text-ink">Cargar lo que ha dicho Kickbox</h2>
+          <h2 className="font-medium text-ink">Cargar lo que ha dicho Emailable</h2>
           <p className="mb-4 mt-1 text-sm text-ink-muted">
-            Tras comprobar una lista en Kickbox, descarga sus resultados y cárgalos aquí. Cada contacto comprobado queda etiquetado en
+            Tras comprobar una lista en la web de Emailable (o de Kickbox), descarga sus resultados y cárgalos aquí. Cada contacto comprobado queda etiquetado en
             Contactos, y los que no existen dejan de recibir envíos.
           </p>
           <AddressRemover canDelete={canDelete} />

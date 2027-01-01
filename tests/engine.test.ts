@@ -14,6 +14,7 @@ import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
 import { getMailboxService, setMailboxKey, setMailboxService, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
 import { MailboxServiceError, checkListMailboxes, compareMailboxServices, createListOfExisting, emailableTiming, listMailboxSummary, mailboxBalance } from "../src/lib/mailbox";
 import { withWorkerLock } from "../src/lib/lock";
+import { mailboxBadge } from "../src/lib/constants";
 import { WEB_LEADS_LIST_NAME, getWebLeadsState, syncWebLeads } from "../src/lib/web-leads";
 import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
@@ -834,6 +835,19 @@ test("comprobar sólo una parte de la lista y crear otra con los que existen", a
   const created = await createListOfExisting(list.id, "Comprobados");
   assert.deepEqual([created.count, created.recent], [9, 1]);
   assert.deepEqual(await listMailboxSummary(created.id), { exists: 9, missing: 0, doubtful: 0, unchecked: 0 });
+});
+
+test("el CSV de Emailable etiqueta igual que el de Kickbox", async () => {
+  const { contacts } = await createCampaign(2);
+  const rows = parseKickboxResults(`Email,State,Reason\n${contacts[0].email},deliverable,accepted_email\n${contacts[1].email},undeliverable,rejected_email\n`)!;
+  assert.deepEqual(rows.map((row) => row.service), ["emailable", "emailable"]);
+  await applyKickboxResults(rows, true);
+  const [first, second] = await Promise.all(contacts.map(({ id }) => prisma.contact.findUniqueOrThrow({ where: { id } })));
+  assert.deepEqual(mailboxBadge(first.mailboxResult, first.mailboxService), { label: "Comprobado por Emailable", tone: "success" });
+  assert.deepEqual(mailboxBadge(second.mailboxResult, second.mailboxService), { label: "Comprobado por Emailable: no existe", tone: "danger" });
+  assert.match(second.verificationReason ?? "", /^Emailable: no existe/);
+  assert.equal(mailboxBadge("EXISTS", "kickbox")?.label, "Comprobado por Kickbox");
+  assert.equal(mailboxBadge(null, null), null);
 });
 
 test("Emailable: comprueba, repite cuando se lo piden y avisa de una clave mala", async () => {

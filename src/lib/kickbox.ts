@@ -1,17 +1,19 @@
 import Papa from "papaparse";
 import { prisma } from "./db";
-import { MAILBOX, VERIFICATION, type Mailbox, type Verification } from "./constants";
+import { MAILBOX, MAILBOX_SERVICE_LABELS, VERIFICATION, type Mailbox, type MailboxServiceId, type Verification } from "./constants";
 import { isValidEmail, normalizeEmail } from "./utils";
 
 /**
- * Resultados de Kickbox.
+ * Resultados descargados de Emailable o de Kickbox.
  *
- * Además de preguntar a Kickbox al enviar (lib/mailbox.ts), se puede cargar el
- * CSV que Kickbox deja descargar tras comprobar una lista en su web. De cada fila interesan la dirección, el resultado
- * (`deliverable`, `undeliverable`, `risky`, `unknown`) y el motivo.
+ * Además de preguntar al servicio al enviar (lib/mailbox.ts), se puede cargar
+ * el CSV que dejan descargar tras comprobar una lista en su web. De cada fila
+ * interesan la dirección, el resultado (`deliverable`, `undeliverable`,
+ * `risky`, `unknown`: los dos usan las mismas palabras) y el motivo. Emailable
+ * llama a la columna `state`; Kickbox, `result`.
  */
 
-export type KickboxRow = { email: string; mailbox: Mailbox; verification: Verification; reason: string };
+export type KickboxRow = { email: string; mailbox: Mailbox; verification: Verification; reason: string; service: MailboxServiceId };
 
 const RESULTS: Record<string, { mailbox: Mailbox; verification: Verification; label: string }> = {
   deliverable: { mailbox: MAILBOX.EXISTS, verification: VERIFICATION.VALID, label: "existe y recibe correo" },
@@ -35,7 +37,7 @@ const REASONS: Record<string, string> = {
 };
 
 /**
- * Lee un CSV de resultados de Kickbox. Devuelve null si el texto no lo es
+ * Lee un CSV de resultados de Emailable o de Kickbox. Devuelve null si el texto no lo es
  * (no tiene las columnas de dirección y resultado).
  */
 export function parseKickboxResults(text: string): KickboxRow[] | null {
@@ -45,7 +47,9 @@ export function parseKickboxResults(text: string): KickboxRow[] | null {
 
   const names = header.map((cell) => String(cell ?? "").trim().toLowerCase());
   const emailAt = names.findIndex((name) => name === "email" || name === "email address" || name === "e-mail");
-  const resultAt = names.indexOf("result");
+  const stateAt = names.indexOf("state");
+  const service: MailboxServiceId = stateAt >= 0 ? "emailable" : "kickbox";
+  const resultAt = stateAt >= 0 ? stateAt : names.indexOf("result");
   if (emailAt < 0 || resultAt < 0) return null;
   const reasonAt = names.indexOf("reason");
 
@@ -59,7 +63,8 @@ export function parseKickboxResults(text: string): KickboxRow[] | null {
       email,
       mailbox: result.mailbox,
       verification: result.verification,
-      reason: `Kickbox: ${result.label}${REASONS[reason] ? ` (${REASONS[reason]})` : ""}`,
+      service,
+      reason: `${MAILBOX_SERVICE_LABELS[service]}: ${result.label}${REASONS[reason] ? ` (${REASONS[reason]})` : ""}`,
     });
   }
   return [...found.values()];
@@ -94,7 +99,7 @@ export async function applyKickboxResults(rows: KickboxRow[], save: boolean): Pr
   // Pocas combinaciones de resultado y motivo: una escritura por cada una.
   const groups = new Map<string, KickboxRow[]>();
   for (const row of matched) {
-    const key = `${row.verification}|${row.reason}`;
+    const key = `${row.service}|${row.verification}|${row.reason}`;
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   const now = new Date();
@@ -108,7 +113,7 @@ export async function applyKickboxResults(rows: KickboxRow[], save: boolean): Pr
           // El mismo sitio donde lo guarda la comprobación al enviar: no se paga otra vez.
           mailboxResult: group[0].mailbox,
           mailboxCheckedAt: now,
-          mailboxService: "kickbox",
+          mailboxService: group[0].service,
           verifiedAt: now,
         },
       }),
