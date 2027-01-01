@@ -853,6 +853,19 @@ test("sin la casilla marcada tampoco se envía a un buzón dudoso o inexistente 
   assert.equal(statusOf(contacts[2].id), "SENT");
 });
 
+test("una campaña pausada con fecha se reanuda sola al llegar; sin fecha o antes de tiempo, no", async () => {
+  const { campaign } = await createCampaign(3);
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { status: "PAUSED", resumeAt: new Date(Date.now() + 3_600_000) } });
+  await runQueue();
+  assert.equal(resend.delivered().length, 0);
+  await prisma.campaign.update({ where: { id: campaign.id }, data: { resumeAt: new Date(Date.now() - 1_000) } });
+  await runQueue();
+  assert.equal(resend.delivered().length, 3);
+  assert.equal((await prisma.campaign.findUniqueOrThrow({ where: { id: campaign.id } })).resumeAt, null);
+});
+
 test("el ritmo por hora se reparte entre pasadas, no sale de golpe", async () => {
   const { campaign } = await createCampaign(100, { sendRatePerHour: 120 });
   const resend = fakeResend();

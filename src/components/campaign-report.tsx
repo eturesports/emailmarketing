@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Alert, Badge, Button, Card, CardHeader, ProgressBar, StatCard, Table, Td, Th } from "./ui";
+import { Alert, Badge, Button, Card, CardHeader, Input, ProgressBar, StatCard, Table, Td, Th } from "./ui";
+import { Modal } from "./modal";
 import { LiveRefresh } from "./live-refresh";
 import { IconCursor, IconEye, IconPause, IconPlay, IconSend } from "./icons";
 import { CAMPAIGN_STATUS, RECIPIENT_STATUS_LABELS, type RecipientStatus } from "@/lib/constants";
@@ -43,7 +44,10 @@ export function CampaignReport({
   hasFollowUps,
   view,
   viewTotal,
+  resumeAt,
 }: {
+  /** Cuándo se reanuda sola una campaña pausada. Null, cuando tú la reanudes. */
+  resumeAt: string | null;
   /** Qué cifra se ha pulsado: sólo se listan quienes hicieron eso. Null, todos. */
   view: string | null;
   /** Cuántos destinatarios hicieron eso en total. */
@@ -59,6 +63,8 @@ export function CampaignReport({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("");
+  /** Fecha elegida en «Pausar hasta…», con la ventana abierta. */
+  const [until, setUntil] = useState<string | null>(null);
 
   const isSending = campaign.status === CAMPAIGN_STATUS.SENDING;
   const isPaused = campaign.status === CAMPAIGN_STATUS.PAUSED;
@@ -112,6 +118,41 @@ export function CampaignReport({
       ) : null}
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+
+      {until !== null ? (
+        <Modal
+          title={isSending ? "Pausar y reanudar otro día" : "Programar la reanudación"}
+          onClose={() => setUntil(null)}
+          footer={
+            <>
+              <Button type="button" variant="ghost" onClick={() => setUntil(null)}>
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={busy === "pauseUntil" || !until}
+                onClick={async () => {
+                  await act("pauseUntil", { resumeAt: new Date(until).toISOString() });
+                  setUntil(null);
+                }}
+              >
+                {isSending ? "Pausar hasta entonces" : "Guardar fecha"}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3 pb-2">
+            <p className="text-sm text-ink-muted">
+              {isSending ? "La campaña se para ahora y vuelve a enviar sola" : "La campaña vuelve a enviar sola"} a partir de ese momento, dentro del horario que tenga cada día. Lo ya enviado no se repite.
+            </p>
+            <label htmlFor="resume-at" className="block text-sm font-medium">
+              Reanudar el
+            </label>
+            <Input id="resume-at" type="datetime-local" value={until} min={toLocalInput(new Date())} onChange={(event) => setUntil(event.target.value)} />
+            <p className="text-xs text-ink-faint">Hora de tu ordenador. Para cambiar las horas de cada día usa «Cambiar horario», arriba.</p>
+          </div>
+        </Modal>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Link href={hrefOf(null)} aria-label="Ver destinatarios: enviados" className="tap block rounded-card focus-visible:outline-2">
@@ -177,7 +218,7 @@ export function CampaignReport({
               />
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {isSending || isFollowingUp ? (
                 <Button variant="secondary" disabled={busy === "pause"} onClick={() => act("pause")}>
                   <IconPause size={15} />
@@ -186,11 +227,31 @@ export function CampaignReport({
               ) : isPaused ? (
                 <Button disabled={busy === "resume"} onClick={() => act("resume")}>
                   <IconPlay size={15} />
-                  Reanudar
+                  Reanudar ahora
+                </Button>
+              ) : null}
+              {isSending || isPaused ? (
+                <Button variant="secondary" onClick={() => setUntil(toLocalInput(resumeAt ? new Date(resumeAt) : nextMorning()))}>
+                  {isSending ? "Pausar hasta…" : resumeAt ? "Cambiar fecha" : "Programar reanudación"}
                 </Button>
               ) : null}
             </div>
           </div>
+
+          {isPaused ? (
+            <p className="mt-3 text-sm text-ink-muted">
+              {resumeAt ? (
+                <>
+                  Se reanuda sola el <strong className="font-medium text-ink">{formatDateTime(resumeAt)}</strong>, con el horario de cada día que tenga la campaña.{" "}
+                  <button type="button" className="tap text-brand hover:underline" disabled={busy === "pauseUntil"} onClick={() => act("pauseUntil", { resumeAt: null })}>
+                    Quitar la fecha
+                  </button>
+                </>
+              ) : (
+                "Seguirá pausada hasta que la reanudes o le pongas una fecha. El horario de cada día se cambia arriba, en «Cambiar horario»."
+              )}
+            </p>
+          ) : null}
 
           {isSending ? (
             <p className="mt-3 text-xs text-ink-faint">
@@ -339,4 +400,17 @@ export function CampaignReport({
       </Card>
     </div>
   );
+}
+
+/** `<input type="datetime-local">` espera la hora local, sin zona horaria. */
+function toLocalInput(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** Mañana a las 15:00, la mañana de Estados Unidos vista desde España. */
+function nextMorning(): Date {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setHours(15, 0, 0, 0);
+  return date;
 }

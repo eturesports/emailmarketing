@@ -666,6 +666,14 @@ async function runPass(batchSize: number, deadline: number): Promise<CronResult>
     if (count > 0) activated.push(campaign.id);
   }
 
+  // Las pausadas con fecha de vuelta se reanudan solas; el freno de seguridad
+  // de cada pasada las vuelve a pausar si hay motivo.
+  const { count: resumed } = await prisma.campaign.updateMany({
+    where: { status: CAMPAIGN_STATUS.PAUSED, resumeAt: { lte: now } },
+    data: { status: CAMPAIGN_STATUS.SENDING, resumeAt: null, lastError: null },
+  });
+  if (resumed > 0) console.log(`[cron] ${resumed} campaña(s) reanudada(s) a su hora`);
+
   // Los seguimientos se encolan antes de procesar, para que entren en esta
   // misma pasada si les toca.
   let followUps: FollowUpResult[] = [];

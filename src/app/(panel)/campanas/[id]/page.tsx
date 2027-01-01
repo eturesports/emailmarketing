@@ -100,7 +100,7 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
               kind="campaign"
               label={CAMPAIGN_STATUS_LABELS[campaign.status as CampaignStatus] ?? campaign.status}
             />
-            {campaign.status === CAMPAIGN_STATUS.SENDING ? (
+            {campaign.status === CAMPAIGN_STATUS.SENDING || campaign.status === CAMPAIGN_STATUS.PAUSED ? (
               <CampaignSchedule
                 id={campaign.id}
                 autopilot={parseAutopilot(campaign.autopilot)}
@@ -308,6 +308,7 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
       <CampaignReport
         view={view}
         viewTotal={viewTotal}
+        resumeAt={campaign.status === CAMPAIGN_STATUS.PAUSED ? (campaign.resumeAt?.toISOString() ?? null) : null}
         campaign={{
           id: campaign.id,
           name: campaign.name,

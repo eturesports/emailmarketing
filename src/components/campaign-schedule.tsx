@@ -81,7 +81,7 @@ export function CampaignSchedule({
         >
           <div className="space-y-4 pb-2">
             <p className="text-sm text-ink-muted">
-              Se aplica a lo que queda por enviar, desde el siguiente lote. Lo ya enviado no cambia y la campaña no se detiene.
+              Se aplica a lo que queda por enviar, desde el siguiente lote. Lo ya enviado no cambia. Si la campaña está pausada, sigue pausada hasta que la reanudes.
             </p>
             <AutopilotEditor
               autopilot={draft.autopilot}

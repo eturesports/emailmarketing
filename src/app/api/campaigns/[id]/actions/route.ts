@@ -28,6 +28,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pause") }),
   z.object({ action: z.literal("resume"), acknowledgeSafety: z.boolean().optional() }),
   z.object({ action: z.literal("cancelSchedule") }),
+  z.object({ action: z.literal("pauseUntil"), resumeAt: z.string().nullable() }),
   z.object({ action: z.literal("schedule"), scheduledAt: z.string() }),
   z.object({ action: z.literal("test"), email: z.string() }),
   z.object({ action: z.literal("retryFailed") }),
@@ -159,9 +160,22 @@ export async function POST(request: NextRequest, { params }: Params) {
               },
             ],
           },
-          data: { status: CAMPAIGN_STATUS.PAUSED },
+          data: { status: CAMPAIGN_STATUS.PAUSED, resumeAt: null },
         });
         if (count === 0) throw new ApiError(409, "Esta campaña no tiene nada pendiente de enviar.");
+        return { ok: true };
+      }
+
+      case "pauseUntil": {
+        // Pausa (si no lo está ya) y deja dicho cuándo vuelve sola. Con null, se queda pausada sin fecha.
+        const resumeAt = body.resumeAt === null ? null : new Date(body.resumeAt);
+        if (resumeAt && Number.isNaN(resumeAt.getTime())) throw new ApiError(400, "La fecha no es válida.");
+        if (resumeAt && resumeAt.getTime() < Date.now() + 60_000) throw new ApiError(400, "Elige una fecha y una hora que aún no hayan pasado.");
+        const { count } = await prisma.campaign.updateMany({
+          where: { id, status: { in: [CAMPAIGN_STATUS.SENDING, CAMPAIGN_STATUS.PAUSED] } },
+          data: { status: CAMPAIGN_STATUS.PAUSED, resumeAt },
+        });
+        if (count === 0) throw new ApiError(409, "Esta campaña no está en marcha ni pausada.");
         return { ok: true };
       }
 
@@ -184,7 +198,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
         await prisma.campaign.update({
           where: { id },
-          data: { status: CAMPAIGN_STATUS.SENDING, lastError: null },
+          data: { status: CAMPAIGN_STATUS.SENDING, resumeAt: null, lastError: null },
         });
         const result = await processCampaign(id);
         return { ok: true, result };

@@ -375,6 +375,8 @@ model Campaign {
   strictStopResetAt DateTime?
 
   scheduledAt     DateTime?
+  /// Cuándo se reanuda sola si está pausada. Nulo: cuando alguien la reanude.
+  resumeAt    DateTime?
   sendRatePerHour Int       @default(300)
 
   // Contadores desnormalizados para pintar el dashboard sin agregaciones caras
