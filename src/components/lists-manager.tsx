@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Alert, Button, Card, Input, Textarea } from "./ui";
+import { Alert, Button, Card, Input, LinkButton, Textarea } from "./ui";
 import { IconList, IconPlus } from "./icons";
 import { ColorPicker, LIST_COLORS, ListActions, type ListSummary } from "./list-actions";
 
@@ -48,7 +48,10 @@ export function ListsManager({ lists, canDeleteContacts }: { lists: ListSummary[
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <LinkButton href="/importar?nueva" variant="secondary">
+          Importar lista
+        </LinkButton>
         <Button onClick={() => setCreating((value) => !value)}>
           <IconPlus size={16} />
           Nueva lista

@@ -106,6 +106,9 @@ export default async function ListDetailPage({
         }
         action={
           <>
+            <LinkButton href={`/importar?lista=${list.id}`} variant="secondary">
+              Importar a esta lista
+            </LinkButton>
             <LinkButton href={`/contactos?listId=${list.id}`} variant="secondary">
               Ver en contactos
             </LinkButton>

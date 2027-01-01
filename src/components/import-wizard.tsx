@@ -43,7 +43,17 @@ function addResults(total: ImportResult | null, chunk: ImportResult): ImportResu
 
 type GoogleTab = { title: string; rows: number };
 
-export function ImportWizard({ lists }: { lists: Array<{ id: string; name: string }> }) {
+export function ImportWizard({
+  lists,
+  initialListId,
+  initialListName = "",
+}: {
+  lists: Array<{ id: string; name: string }>;
+  /** Lista ya marcada, cuando se llega desde ella. */
+  initialListId?: string;
+  /** Nombre ya escrito para una lista nueva, cuando se llega desde «Importar lista». */
+  initialListName?: string;
+}) {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState<ImportStep>("upload");
@@ -57,8 +67,8 @@ export function ImportWizard({ lists }: { lists: Array<{ id: string; name: strin
   const [data, setData] = useState<LoadedFile | null>(null);
   const [table, setTable] = useState<ImportTable>(EMPTY_TABLE);
   const [mapping, setMapping] = useState<Record<string, string>>({});
-  const [selectedLists, setSelectedLists] = useState<string[]>([]);
-  const [newListName, setNewListName] = useState("");
+  const [selectedLists, setSelectedLists] = useState<string[]>(initialListId ? [initialListId] : []);
+  const [newListName, setNewListName] = useState(initialListName);
   const [updateExisting, setUpdateExisting] = useState(true);
   const [consentSource, setConsentSource] = useState("");
   const [kind, setKind] = useState("");

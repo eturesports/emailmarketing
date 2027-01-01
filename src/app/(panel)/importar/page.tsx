@@ -9,8 +9,9 @@ import { formatDateTime, formatNumber } from "@/lib/utils";
 export const metadata: Metadata = { title: "Importar contactos" };
 export const dynamic = "force-dynamic";
 
-export default async function ImportPage() {
+export default async function ImportPage({ searchParams }: { searchParams: Promise<{ lista?: string; nueva?: string }> }) {
   await requireUser();
+  const { lista, nueva } = await searchParams;
 
   const [lists, history] = await Promise.all([
     prisma.contactList.findMany({ where: { sheetCampaignId: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
@@ -21,14 +22,26 @@ export default async function ImportPage() {
     }),
   ]);
 
+  const target = lists.find((list) => list.id === lista);
+
   return (
     <>
       <PageHeader
-        title="Importar contactos"
+        title={target || nueva !== undefined ? "Importar lista" : "Importar contactos"}
         description="Sube un CSV o un Excel, o pega el enlace de una hoja de Google, y la plataforma reconocerá las columnas por ti."
       />
 
-      <ImportWizard lists={lists} />
+      {target || nueva !== undefined ? (
+        <p className="mb-4 rounded-card border border-line bg-surface-2 px-4 py-3 text-sm text-ink-muted">
+          {target ? (
+            <>Los contactos que importes entrarán en la lista <strong className="font-medium text-ink">{target.name}</strong>.</>
+          ) : (
+            <>Los contactos que importes formarán una lista nueva. Le pones nombre en el último paso.</>
+          )}
+        </p>
+      ) : null}
+
+      <ImportWizard lists={lists} initialListId={target?.id} initialListName={target ? "" : (nueva ?? "").slice(0, 120)} />
 
       {history.length > 0 ? (
         <Card className="mt-6">
