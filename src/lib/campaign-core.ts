@@ -10,6 +10,9 @@ import { dayStart, isOpen, nextOpening, parseAutopilot } from "./autopilot";
 import { isWithinWindow, nextWindowStart } from "./send-window";
 import { formatDateTime } from "./utils";
 
+/** Cómo empieza el aviso de «aún no toca»: no es un fallo, y el informe no lo enseña. */
+export const OUTSIDE_SCHEDULE = "Fuera del horario de la campaña.";
+
 /**
  * Piezas comunes a las dos formas de vaciar la cola: de uno en uno por Google
  * (lib/sender.ts) y por lotes con Resend (lib/resend-campaign.ts).
@@ -77,7 +80,7 @@ export async function sendWindow(campaign: Campaign): Promise<{ open: true } | {
     return { open: false, message: `Fuera del horario de Estados Unidos. Sigue el ${formatDateTime(nextWindowStart())}.` };
   }
   if (!isOpen(schedule)) {
-    return { open: false, message: `Fuera del horario de la campaña. Sigue el ${formatDateTime(nextOpening(schedule))}.` };
+    return { open: false, message: `${OUTSIDE_SCHEDULE} Sigue el ${formatDateTime(nextOpening(schedule))}.` };
   }
   if ((await leftToday(campaign)) === 0) {
     const tomorrow = nextOpening(schedule, new Date(dayStart(schedule).getTime() + 25 * 3_600_000));

@@ -1,3 +1,4 @@
+import { OUTSIDE_SCHEDULE } from "@/lib/campaign-core";
 import type { Metadata } from "next";
 import { CampaignActions } from "@/components/campaign-actions";
 import { CampaignSchedule } from "@/components/campaign-schedule";
@@ -303,7 +304,8 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
           clickCount: campaign.clickCount,
           unsubCount: campaign.unsubCount,
           bounceCount: campaign.bounceCount,
-          lastError: campaign.lastError,
+          // Esperar a su horario no es un aviso: el horario ya se ve en la campaña.
+          lastError: campaign.lastError?.startsWith(OUTSIDE_SCHEDULE) ? null : campaign.lastError,
         }}
         recipients={recipients.map((recipient) => ({
           id: recipient.id,
