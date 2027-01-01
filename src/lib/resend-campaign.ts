@@ -24,7 +24,7 @@ import {
   toPayload,
   type ResendPayload,
 } from "./resend";
-import { MAILBOX_CHECKS_PER_ROUND, MailboxServiceError, holdUncheckedMailboxes } from "./mailbox";
+import { MAILBOX_CHECKS_PER_ROUND, MailboxServiceError, holdKnownBadMailboxes, holdUncheckedMailboxes } from "./mailbox";
 import { parseAutopilot } from "./autopilot";
 import { getCampaignSafety } from "./safety";
 import { getMailIdentity, getResendApiKey, getTrackingBaseUrl } from "./settings";
@@ -228,6 +228,9 @@ export async function processResendCampaign(
         return finish({ kind: "stop", stopped: error.fatal ? "auth" : "rate", message: error.message, pause: error.fatal });
       }
     }
+
+    // Aunque la campaña no compruebe buzones, a quien ya consta como dudoso o inexistente no se le envía.
+    if (!checkMailbox && (await holdKnownBadMailboxes(pending.filter((message) => !blockedIds.has(message.id))))) continue;
 
     const sheetData = await sheetDataFor(campaignId, pending.map((message) => message.contact.email));
 

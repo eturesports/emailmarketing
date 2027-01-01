@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { OUTSIDE_SCHEDULE } from "@/lib/campaign-core";
 import type { Metadata } from "next";
 import { CampaignActions } from "@/components/campaign-actions";
@@ -35,7 +36,18 @@ export const dynamic = "force-dynamic";
 /** Estados en los que la campaña todavía se puede editar. */
 const EDITABLE = new Set<string>([CAMPAIGN_STATUS.DRAFT, CAMPAIGN_STATUS.SCHEDULED]);
 
-export default async function CampaignDetailPage({ params }: { params: Promise<{ id: string }> }) {
+/** Qué destinatarios enseña el informe al pulsar en cada cifra. */
+const REPORT_VIEWS: Record<string, Prisma.RecipientWhereInput> = {
+  abiertos: { openCount: { gt: 0 } },
+  clics: { clickCount: { gt: 0 } },
+  bajas: { unsubscribedAt: { not: null } },
+  rebotes: { bouncedAt: { not: null } },
+  fallos: { status: RECIPIENT_STATUS.FAILED },
+};
+
+export default async function CampaignDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ver?: string }> }) {
+  const asked = (await searchParams).ver ?? "";
+  const view = asked in REPORT_VIEWS ? asked : null;
   const user = await requireUser();
   const { id } = await params;
 
@@ -270,13 +282,14 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
     );
   }
 
-  const [recipients, pendingCount, clickEvents] = await Promise.all([
+  const [recipients, viewTotal, pendingCount, clickEvents] = await Promise.all([
     prisma.recipient.findMany({
-      where: { campaignId: id },
+      where: { campaignId: id, ...(view ? REPORT_VIEWS[view] : {}) },
       include: { contact: { select: { email: true, firstName: true, lastName: true } } },
       orderBy: [{ sentAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
-      take: 200,
+      take: view ? 1000 : 200,
     }),
+    view ? prisma.recipient.count({ where: { campaignId: id, ...REPORT_VIEWS[view] } }) : Promise.resolve(0),
     prisma.recipient.count({
       where: { campaignId: id, status: { in: [RECIPIENT_STATUS.PENDING, RECIPIENT_STATUS.SENDING] } },
     }),
@@ -293,6 +306,8 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
     <>
       {header}
       <CampaignReport
+        view={view}
+        viewTotal={viewTotal}
         campaign={{
           id: campaign.id,
           name: campaign.name,

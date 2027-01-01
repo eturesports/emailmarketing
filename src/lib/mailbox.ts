@@ -205,6 +205,17 @@ const isFresh = (contact: Contact): boolean =>
 type Queued = { id: string; rootId: string | null; contact: Contact };
 
 /**
+ * Saca de la cola a quien ya se sabe que no existe o es dudoso, sin preguntar
+ * a nadie ni gastar créditos. Vale para cualquier campaña, tenga o no marcada
+ * la comprobación. Devuelve true si ha apartado a alguien.
+ */
+export async function holdKnownBadMailboxes(messages: Queued[]): Promise<boolean> {
+  const held = messages.filter(({ rootId, contact }) => rootId === null && isFresh(contact) && contact.mailboxResult !== MAILBOX.EXISTS);
+  for (const { id, contact } of held) await hold(id, contact.verificationReason);
+  return held.length > 0;
+}
+
+/**
  * Comprueba a quien falte y saca de la cola a los que no existen y a los
  * dudosos. Devuelve false si todos pueden recibir ya el correo.
  */

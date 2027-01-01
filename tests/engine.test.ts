@@ -837,6 +837,21 @@ test("comprobar sólo una parte de la lista y crear otra con los que existen", a
   assert.deepEqual(await listMailboxSummary(created.id), { exists: 9, missing: 0, doubtful: 0, unchecked: 0 });
 });
 
+test("sin la casilla marcada tampoco se envía a un buzón dudoso o inexistente ya comprobado", async () => {
+  const { campaign, contacts } = await createCampaign(3);
+  await prisma.contact.update({ where: { id: contacts[0].id }, data: { mailboxResult: "DOUBTFUL", mailboxCheckedAt: new Date(), mailboxService: "emailable" } });
+  await prisma.contact.update({ where: { id: contacts[1].id }, data: { mailboxResult: "MISSING", mailboxCheckedAt: new Date(), mailboxService: "emailable" } });
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  await processCampaign(campaign.id);
+  assert.equal(resend.delivered().length, 1);
+  const rows = await prisma.recipient.findMany({ where: { campaignId: campaign.id }, select: { contactId: true, status: true } });
+  const statusOf = (id: string) => rows.find((row) => row.contactId === id)?.status;
+  assert.equal(statusOf(contacts[0].id), "SKIPPED");
+  assert.equal(statusOf(contacts[1].id), "SKIPPED");
+  assert.equal(statusOf(contacts[2].id), "SENT");
+});
+
 test("el CSV de Emailable etiqueta igual que el de Kickbox", async () => {
   const { contacts } = await createCampaign(2);
   const rows = parseKickboxResults(`Email,State,Reason\n${contacts[0].email},deliverable,accepted_email\n${contacts[1].email},undeliverable,rejected_email\n`)!;

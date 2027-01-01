@@ -41,7 +41,13 @@ export function CampaignReport({
   topLinks,
   pendingCount,
   hasFollowUps,
+  view,
+  viewTotal,
 }: {
+  /** Qué cifra se ha pulsado: sólo se listan quienes hicieron eso. Null, todos. */
+  view: string | null;
+  /** Cuántos destinatarios hicieron eso en total. */
+  viewTotal: number;
   campaign: ReportCampaign;
   recipients: RecipientRow[];
   topLinks: Array<{ url: string; clicks: number }>;
@@ -83,6 +89,17 @@ export function CampaignReport({
     router.refresh();
   }
 
+  const views = [
+    { key: null, label: "Todos", count: campaign.totalRecipients },
+    { key: "abiertos", label: "Abrieron", count: campaign.openCount },
+    { key: "clics", label: "Hicieron clic", count: campaign.clickCount },
+    { key: "bajas", label: "Bajas", count: campaign.unsubCount },
+    { key: "rebotes", label: "Rebotes", count: campaign.bounceCount },
+    { key: "fallos", label: "Fallos", count: campaign.failedCount },
+  ];
+  const hrefOf = (key: string | null) => `/campanas/${campaign.id}${key ? `?ver=${key}` : ""}#destinatarios`;
+  const current = views.find((entry) => entry.key === view) ?? views[0];
+
   const visible = filter ? recipients.filter((recipient) => recipient.status === filter) : recipients;
 
   return (
@@ -97,36 +114,44 @@ export function CampaignReport({
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          label="Enviados"
-          value={formatNumber(campaign.sentCount)}
-          number={{ value: campaign.sentCount }}
-          sub={`de ${formatNumber(campaign.totalRecipients)} destinatarios`}
-          icon={<IconSend size={16} />}
-        />
-        <StatCard
-          label="Aperturas"
-          value={campaign.sentCount ? formatPercent(rate(campaign.openCount, campaign.sentCount)) : "—"}
-          number={campaign.sentCount ? { value: rate(campaign.openCount, campaign.sentCount), kind: "percent" } : undefined}
-          sub={`${formatNumber(campaign.openCount)} contactos únicos`}
-          tone="success"
-          icon={<IconEye size={16} />}
-        />
-        <StatCard
-          label="Clics"
-          value={campaign.sentCount ? formatPercent(rate(campaign.clickCount, campaign.sentCount)) : "—"}
-          number={campaign.sentCount ? { value: rate(campaign.clickCount, campaign.sentCount), kind: "percent" } : undefined}
-          sub={`${formatNumber(campaign.clickCount)} contactos únicos`}
-          tone="brand"
-          icon={<IconCursor size={16} />}
-        />
-        <StatCard
-          label="Bajas"
-          value={campaign.sentCount ? formatPercent(rate(campaign.unsubCount, campaign.sentCount)) : "—"}
-          number={campaign.sentCount ? { value: rate(campaign.unsubCount, campaign.sentCount), kind: "percent" } : undefined}
-          sub={`${formatNumber(campaign.unsubCount)} bajas · ${formatNumber(campaign.bounceCount)} rebotes · ${formatNumber(campaign.failedCount)} fallos`}
-          tone={campaign.failedCount > 0 ? "warning" : "neutral"}
-        />
+        <Link href={hrefOf(null)} aria-label="Ver destinatarios: enviados" className="tap block rounded-card focus-visible:outline-2">
+          <StatCard
+            label="Enviados"
+            value={formatNumber(campaign.sentCount)}
+            number={{ value: campaign.sentCount }}
+            sub={`de ${formatNumber(campaign.totalRecipients)} destinatarios`}
+            icon={<IconSend size={16} />}
+          />
+        </Link>
+        <Link href={hrefOf("abiertos")} aria-label="Ver destinatarios: aperturas" className="tap block rounded-card focus-visible:outline-2">
+          <StatCard
+            label="Aperturas"
+            value={campaign.sentCount ? formatPercent(rate(campaign.openCount, campaign.sentCount)) : "—"}
+            number={campaign.sentCount ? { value: rate(campaign.openCount, campaign.sentCount), kind: "percent" } : undefined}
+            sub={`${formatNumber(campaign.openCount)} contactos únicos`}
+            tone="success"
+            icon={<IconEye size={16} />}
+          />
+        </Link>
+        <Link href={hrefOf("clics")} aria-label="Ver destinatarios: clics" className="tap block rounded-card focus-visible:outline-2">
+          <StatCard
+            label="Clics"
+            value={campaign.sentCount ? formatPercent(rate(campaign.clickCount, campaign.sentCount)) : "—"}
+            number={campaign.sentCount ? { value: rate(campaign.clickCount, campaign.sentCount), kind: "percent" } : undefined}
+            sub={`${formatNumber(campaign.clickCount)} contactos únicos`}
+            tone="brand"
+            icon={<IconCursor size={16} />}
+          />
+        </Link>
+        <Link href={hrefOf("bajas")} aria-label="Ver destinatarios: bajas" className="tap block rounded-card focus-visible:outline-2">
+          <StatCard
+            label="Bajas"
+            value={campaign.sentCount ? formatPercent(rate(campaign.unsubCount, campaign.sentCount)) : "—"}
+            number={campaign.sentCount ? { value: rate(campaign.unsubCount, campaign.sentCount), kind: "percent" } : undefined}
+            sub={`${formatNumber(campaign.unsubCount)} bajas · ${formatNumber(campaign.bounceCount)} rebotes · ${formatNumber(campaign.failedCount)} fallos`}
+            tone={campaign.failedCount > 0 ? "warning" : "neutral"}
+          />
+        </Link>
       </div>
 
       {isSending || isPaused || isFollowingUp ? (
@@ -211,10 +236,26 @@ export function CampaignReport({
         </Card>
       ) : null}
 
+      <nav id="destinatarios" aria-label="Ver destinatarios por lo que hicieron" className="flex scroll-mt-20 flex-wrap gap-2">
+        {views.map((entry) => (
+          <Link
+            key={entry.label}
+            href={hrefOf(entry.key)}
+            scroll={false}
+            aria-current={entry.key === view ? "true" : undefined}
+            className={`tap rounded-full border px-3 py-1.5 text-sm transition-colors ${
+              entry.key === view ? "border-brand bg-brand-tint font-medium text-brand" : "border-line text-ink-muted hover:bg-surface-2"
+            }`}
+          >
+            {entry.label} <span className="tabular-nums">{formatNumber(entry.count)}</span>
+          </Link>
+        ))}
+      </nav>
+
       <Card>
         <CardHeader
-          title="Destinatarios"
-          description={`Mostrando ${formatNumber(visible.length)} de ${formatNumber(campaign.totalRecipients)}.`}
+          title={view ? `Destinatarios: ${current.label.toLowerCase()}` : "Destinatarios"}
+          description={`Mostrando ${formatNumber(visible.length)} de ${formatNumber(view ? viewTotal : campaign.totalRecipients)}.`}
           action={
             <Select
               value={filter}
@@ -234,7 +275,7 @@ export function CampaignReport({
 
         {visible.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-ink-faint">
-            No hay destinatarios con ese estado.
+            {view && !filter ? "Nadie todavía." : "No hay destinatarios con ese estado."}
           </p>
         ) : (
           <Table>
@@ -285,7 +326,7 @@ export function CampaignReport({
           </Table>
         )}
 
-        {campaign.totalRecipients > recipients.length ? (
+        {!view && campaign.totalRecipients > recipients.length ? (
           <p className="border-t border-line px-5 py-3 text-xs text-ink-faint">
             Se muestran los {formatNumber(recipients.length)} más recientes. Para el detalle completo, exporta los
             contactos desde{" "}
