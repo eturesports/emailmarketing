@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { encrypt, tryDecrypt } from "./crypto";
-import { RESEND_DEFAULT_DAILY_LIMIT, RESEND_DEFAULT_MONTHLY_LIMIT, SETTING_KEYS } from "./constants";
+import { MAILBOX_SERVICES, RESEND_DEFAULT_DAILY_LIMIT, RESEND_DEFAULT_MONTHLY_LIMIT, SETTING_KEYS, type MailboxServiceId } from "./constants";
 import { env } from "./env";
 import { BRANDS, BRAND_KEYS, type BrandKey, brandKey } from "./brand";
 import { verifyTrackingDomain } from "./tracking-domain";
@@ -51,15 +51,38 @@ export async function hasResendApiKey(): Promise<boolean> {
   return (await readRaw(SETTING_KEYS.RESEND_API_KEY)) !== null;
 }
 
-// --- Kickbox: comprobar si un buzón existe ------------------------------------
+// --- Comprobar si un buzón existe: Kickbox, DeBounce ---------------------------
 
-export async function getKickboxApiKey(): Promise<string | null> {
-  return tryDecrypt(await readRaw(SETTING_KEYS.KICKBOX_API_KEY));
+const MAILBOX_KEYS: Record<MailboxServiceId, string> = {
+  kickbox: SETTING_KEYS.KICKBOX_API_KEY,
+  debounce: SETTING_KEYS.DEBOUNCE_API_KEY,
+};
+
+export type MailboxAccess = { service: MailboxServiceId; apiKey: string };
+
+export async function getMailboxKey(service: MailboxServiceId): Promise<string | null> {
+  return tryDecrypt(await readRaw(MAILBOX_KEYS[service]));
 }
 
-export async function setKickboxApiKey(apiKey: string | null): Promise<void> {
-  if (!apiKey) return remove(SETTING_KEYS.KICKBOX_API_KEY);
-  await write(SETTING_KEYS.KICKBOX_API_KEY, encrypt(apiKey));
+export async function setMailboxKey(service: MailboxServiceId, apiKey: string | null): Promise<void> {
+  if (!apiKey) return remove(MAILBOX_KEYS[service]);
+  await write(MAILBOX_KEYS[service], encrypt(apiKey));
+}
+
+/** Todos los servicios con clave guardada. */
+export async function getConnectedMailboxServices(): Promise<MailboxAccess[]> {
+  const keys = await Promise.all(MAILBOX_SERVICES.map(getMailboxKey));
+  return MAILBOX_SERVICES.flatMap((service, index) => (keys[index] ? [{ service, apiKey: keys[index] }] : []));
+}
+
+/** El que comprueba los buzones: el elegido si sigue conectado; si no, el primero que lo esté. */
+export async function getMailboxService(): Promise<MailboxAccess | null> {
+  const [connected, chosen] = await Promise.all([getConnectedMailboxServices(), readRaw(SETTING_KEYS.MAILBOX_SERVICE)]);
+  return connected.find((entry) => entry.service === chosen) ?? connected[0] ?? null;
+}
+
+export async function setMailboxService(service: MailboxServiceId): Promise<void> {
+  await write(SETTING_KEYS.MAILBOX_SERVICE, service);
 }
 
 /**

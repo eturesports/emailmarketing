@@ -49,6 +49,8 @@ export type ContactRow = {
   verificationReason: string | null;
   /** Lo que dijo Kickbox de su buzón: EXISTS, MISSING o DOUBTFUL. Null si no se ha comprobado. */
   mailbox: string | null;
+  /** Nombre del servicio que lo comprobó. */
+  mailboxService: string;
   createdAt: string;
   lists: Array<{ id: string; name: string; color: string }>;
 };
@@ -396,7 +398,7 @@ export function ContactsTable({
                 {label}
               </option>
             ))}
-            <option value="KICKBOX">Verificado con Kickbox</option>
+            <option value="KICKBOX">Buzón comprobado</option>
           </Select>
 
           <Select
@@ -589,9 +591,11 @@ export function ContactsTable({
                           ) : null}
                         </Link>
                         {contact.mailbox ? (
-                          <span title={contact.mailbox === "EXISTS" ? "Kickbox confirma que el buzón existe" : (contact.verificationReason ?? undefined)} className="mt-1 inline-block">
+                          <span title={contact.mailbox === "EXISTS" ? `${contact.mailboxService} confirma que el buzón existe` : (contact.verificationReason ?? undefined)} className="mt-1 inline-block">
                             <Badge tone={contact.mailbox === "EXISTS" ? "success" : contact.mailbox === "DOUBTFUL" ? "warning" : "danger"}>
-                              {contact.mailbox === "EXISTS" ? "Verificado con Kickbox" : contact.mailbox === "DOUBTFUL" ? "Kickbox: dudoso" : "Kickbox: no existe"}
+                              {contact.mailbox === "EXISTS"
+                                ? `Verificado con ${contact.mailboxService}`
+                                : `${contact.mailboxService}: ${contact.mailbox === "DOUBTFUL" ? "dudoso" : "no existe"}`}
                             </Badge>
                           </span>
                         ) : null}

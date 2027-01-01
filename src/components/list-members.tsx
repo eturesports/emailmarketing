@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Alert, Badge, Button, Table, Td, Th } from "./ui";
+import { Modal } from "./modal";
 import { formatNumber } from "@/lib/utils";
 
 export type ListMember = {
@@ -28,6 +29,8 @@ export function ListMembers({ listId, listName, members }: { listId: string; lis
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // A quién se va a eliminar del todo, a la espera de confirmarlo.
+  const [erasing, setErasing] = useState<{ ids: string[]; who: string } | null>(null);
   const [, startTransition] = useTransition();
 
   const allSelected = members.length > 0 && members.every((member) => selected.has(member.id));
@@ -59,6 +62,30 @@ export function ListMembers({ listId, listName, members }: { listId: string; lis
     }
     const count = data.affected ?? ids.length;
     setDone(`${formatNumber(count)} ${count === 1 ? "contacto quitado" : "contactos quitados"} de «${listName}». Siguen en Contactos.`);
+    setSelected(new Set());
+    startTransition(() => router.refresh());
+  }
+
+  /** Borra los contactos de la agenda entera, no solo de esta lista. */
+  async function erase() {
+    if (!erasing || busy) return;
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    const response = await fetch("/api/contacts/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: erasing.ids, action: "delete" }),
+    }).catch(() => null);
+    const data = (await response?.json().catch(() => null)) as { affected?: number; error?: string } | null;
+    setBusy(false);
+    setErasing(null);
+    if (!response?.ok) {
+      setError(data?.error ?? "No se han podido eliminar. Inténtalo de nuevo.");
+      return;
+    }
+    const count = data?.affected ?? erasing.ids.length;
+    setDone(`${formatNumber(count)} ${count === 1 ? "contacto eliminado" : "contactos eliminados"} de la agenda y de todas sus listas.`);
     setSelected(new Set());
     startTransition(() => router.refresh());
   }
@@ -102,13 +129,47 @@ export function ListMembers({ listId, listName, members }: { listId: string; lis
           <span className="mr-1 text-sm font-medium">
             {formatNumber(selected.size)} {selected.size === 1 ? "seleccionado" : "seleccionados"}
           </span>
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => remove([...selected])}>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => remove([...selected])}>
             {busy ? "Quitando…" : "Quitar de la lista"}
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={busy}
+            onClick={() => setErasing({ ids: [...selected], who: `${formatNumber(selected.size)} ${selected.size === 1 ? "contacto" : "contactos"}` })}
+          >
+            Eliminar contactos
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected(new Set())}>
             Cancelar
           </Button>
         </div>
+      ) : null}
+
+      {erasing ? (
+        <Modal
+          title="Eliminar como contacto"
+          onClose={() => (busy ? undefined : setErasing(null))}
+          footer={
+            <>
+              <Button variant="ghost" disabled={busy} onClick={() => setErasing(null)}>
+                Cancelar
+              </Button>
+              <Button variant="danger" disabled={busy} onClick={erase}>
+                {busy ? "Eliminando…" : "Eliminar"}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-sm text-ink-muted">
+            <p>
+              Se elimina a <span className="font-medium text-ink">{erasing.who}</span> de la agenda entera: sale de «{listName}» y de todas las
+              demás listas, con su historial. No se puede deshacer.
+            </p>
+            <p>Si solo quieres sacarlo de esta lista y conservar el contacto, usa «Quitar de la lista».</p>
+            <p>Las bajas, los rebotes y las quejas siguen apuntados en Bloqueados aunque se borre el contacto.</p>
+          </div>
+        </Modal>
       ) : null}
 
       <Table>
@@ -163,6 +224,16 @@ export function ListMembers({ listId, listName, members }: { listId: string; lis
                 ) : null}
                 <Button size="sm" variant="ghost" disabled={busy} aria-label={`Quitar a ${member.name || member.email} de la lista`} onClick={() => remove([member.id])}>
                   Quitar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-danger"
+                  disabled={busy}
+                  aria-label={`Eliminar a ${member.name || member.email} como contacto`}
+                  onClick={() => setErasing({ ids: [member.id], who: member.name || member.email })}
+                >
+                  Eliminar
                 </Button>
               </Td>
             </tr>

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Alert, Button, Checkbox, Input, Textarea } from "./ui";
+import { Alert, Button, Checkbox, Input, Textarea, DownloadButton } from "./ui";
 import { Modal } from "./modal";
 import { IconTrash } from "./icons";
 import { formatNumber } from "@/lib/utils";
@@ -112,6 +112,9 @@ export function ListActions({
   return (
     <>
       <div className="flex shrink-0 items-center gap-1">
+        <DownloadButton size="sm" variant="ghost" href={`/api/contacts/export?listId=${list.id}`} aria-label={`Exportar ${list.name} como CSV`}>
+          Exportar CSV
+        </DownloadButton>
         <Button type="button" size="sm" variant="ghost" onClick={() => open("edit")}>
           Editar
         </Button>

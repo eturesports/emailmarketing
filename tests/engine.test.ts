@@ -11,8 +11,8 @@ import { applyKickboxResults, parseKickboxResults } from "../src/lib/kickbox";
 import { hostInlineImages } from "../src/lib/mail-images";
 import { rebaseHostedImages } from "../src/lib/tracking";
 import { getCapacity, getResendCeiling, recordSend } from "../src/lib/quota";
-import { setKickboxApiKey, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
-import { checkListMailboxes, createListOfExisting, listMailboxSummary } from "../src/lib/mailbox";
+import { getMailboxService, setMailboxKey, setMailboxService, setMailIdentity, setRampEnabled, setResendMonthlyLimit, resetSafety } from "../src/lib/settings";
+import { checkListMailboxes, compareMailboxServices, createListOfExisting, listMailboxSummary } from "../src/lib/mailbox";
 import { withWorkerLock } from "../src/lib/lock";
 import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
@@ -683,7 +683,7 @@ function fakeKickbox(answer: (email: string) => Response) {
 }
 
 test("comprobar buzones: fuera los que no existen y los dudosos, sin pagar dos veces", async () => {
-  await setKickboxApiKey("clave");
+  await setMailboxKey("kickbox", "clave");
   const { campaign, contacts, list } = await createCampaign(12, byDay({ checkMailbox: true, maxPerDay: 5 }));
   const [missing, risky, unknown] = contacts.map(({ email }) => email);
   const resend = fakeResend();
@@ -725,7 +725,7 @@ test("comprobar buzones: si Kickbox falla no sale nada sin comprobar", async () 
   ];
   for (const [key, answer, status, message] of cases) {
     await reset();
-    await setKickboxApiKey(key);
+    await setMailboxKey("kickbox", key);
     const { campaign } = await createCampaign(4, byDay({ checkMailbox: true }));
     const resend = fakeResend();
     fakeKickbox(answer);
@@ -738,8 +738,55 @@ test("comprobar buzones: si Kickbox falla no sale nada sin comprobar", async () 
   }
 });
 
+test("dos servicios de buzones: se usa el elegido y se pueden comparar", async () => {
+  await setMailboxKey("kickbox", "clave-k");
+  await setMailboxKey("debounce", "clave-d");
+  assert.equal((await getMailboxService())?.service, "kickbox", "sin elegir, el primero conectado");
+  await setMailboxService("debounce");
+  const { contacts, list } = await createCampaign(6);
+  const [gone, acceptAll, differ] = contacts.map(({ email }) => email);
+
+  const asked: Record<string, string[]> = { "api.kickbox.com": [], "api.debounce.io": [] };
+  const keys = new Set<string>();
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const target = new URL(String(url));
+    const email = target.searchParams.get("email")!;
+    asked[target.hostname].push(email);
+    if (target.hostname === "api.debounce.io") {
+      keys.add(target.searchParams.get("api")!);
+      const code = email === gone ? "6" : email === acceptAll ? "4" : "5";
+      const result = email === gone ? "Invalid" : email === acceptAll ? "Risky" : "Safe to Send";
+      return json(200, { debounce: { email, code, result, reason: "x" }, success: "1", balance: "90" });
+    }
+    return json(200, { success: true, result: email === gone || email === differ ? "undeliverable" : "deliverable", reason: "rejected_email" });
+  }) as typeof fetch;
+
+  assert.equal(await checkListMailboxes(list.id, 3), 3);
+  assert.equal(asked["api.kickbox.com"].length, 0, "solo pregunta al elegido");
+  assert.deepEqual([...keys], ["clave-d"]);
+  const saved = await prisma.contact.findMany({ where: { mailboxResult: { not: null } } });
+  assert.ok(saved.every((contact) => contact.mailboxService === "debounce"));
+
+  const comparison = await compareMailboxServices(contacts.map((contact) => ({ email: contact.email, contactId: contact.id })));
+  assert.deepEqual(comparison.services.map((service) => [service.id, service.exists, service.missing, service.doubtful]), [
+    ["kickbox", 4, 2, 0],
+    ["debounce", 4, 1, 1],
+  ]);
+  assert.equal(comparison.agree, 4);
+  const after = await prisma.contact.findMany({ where: { id: { in: contacts.map(({ id }) => id) } } });
+  const of = (email: string) => after.find((contact) => contact.email === email)!;
+  assert.equal(of(gone).mailboxResult, "MISSING");
+  assert.equal(of(acceptAll).mailboxResult, "DOUBTFUL");
+  assert.match(of(acceptAll).verificationReason ?? "", /acepta cualquier dirección/);
+  assert.equal(of(differ).mailboxResult, "EXISTS", "de la comparación se guarda lo que dice el servicio en uso");
+
+  // Sin el elegido, vuelve al que quede conectado.
+  await setMailboxKey("debounce", null);
+  assert.equal((await getMailboxService())?.service, "kickbox");
+});
+
 test("comprobar una lista entera: sólo quien puede recibir, por tandas y sin repetir al enviar", async () => {
-  await setKickboxApiKey("clave");
+  await setMailboxKey("kickbox", "clave");
   const { campaign, contacts, list } = await createCampaign(40, byDay({ checkMailbox: true }));
   const resend = fakeResend();
   const missing = contacts[5].email;
@@ -769,7 +816,7 @@ test("comprobar una lista entera: sólo quien puede recibir, por tandas y sin re
 });
 
 test("comprobar sólo una parte de la lista y crear otra con los que existen", async () => {
-  await setKickboxApiKey("clave");
+  await setMailboxKey("kickbox", "clave");
   const { contacts, list } = await createCampaign(20);
   const { campaign: earlier } = await createCampaign(1);
   const asked = fakeKickbox((email) => json(200, { success: true, result: email === asked[0] ? "undeliverable" : "deliverable", reason: "rejected_email" }));

@@ -129,6 +129,13 @@ export const VERIFICATION = {
 /** Lo que dice el servicio externo sobre si el buzón existe. */
 export const MAILBOX = { EXISTS: "EXISTS", MISSING: "MISSING", DOUBTFUL: "DOUBTFUL" } as const;
 export type Mailbox = (typeof MAILBOX)[keyof typeof MAILBOX];
+
+/** Servicios externos que dicen si un buzón existe. Se usa uno; los demás pueden estar conectados para compararlos. */
+export const MAILBOX_SERVICES = ["kickbox", "debounce"] as const;
+export type MailboxServiceId = (typeof MAILBOX_SERVICES)[number];
+export const MAILBOX_SERVICE_LABELS: Record<MailboxServiceId, string> = { kickbox: "Kickbox", debounce: "DeBounce" };
+export const mailboxServiceLabel = (id: string | null | undefined): string =>
+  MAILBOX_SERVICE_LABELS[id as MailboxServiceId] ?? MAILBOX_SERVICE_LABELS.kickbox;
 export const MAILBOX_LABELS: Record<Mailbox | "UNCHECKED", string> = {
   EXISTS: "Existen",
   MISSING: "No existen",
@@ -301,6 +308,9 @@ export const SETTING_KEYS = {
   TRACKING_VERIFIED_AT: "tracking.verifiedAt",
   TRACKING_MODE: "tracking.mode",
   KICKBOX_API_KEY: "kickbox.apiKey",
+  DEBOUNCE_API_KEY: "debounce.apiKey",
+  /** Cuál de los servicios conectados comprueba los buzones. */
+  MAILBOX_SERVICE: "mailbox.service",
 } as const;
 
 /**

@@ -1,5 +1,6 @@
 /**
- * Preguntar a Kickbox si un buzón existe, justo antes de escribirle.
+ * Preguntar a un servicio externo (Kickbox o DeBounce) si un buzón existe, justo
+ * antes de escribirle.
  *
  * Se hace al enviar cada lote o, si alguien lo pide, con una lista entera. Cada
  * comprobación cuesta un crédito: el resultado se guarda en el contacto y vale
@@ -7,13 +8,14 @@
  */
 import type { Contact, Prisma } from "@prisma/client";
 import { CONSENT_FILTER } from "./consent";
-import { CONTACT_STATUS, MAILBOX, RECIPIENT_STATUS, VERIFICATION, type Mailbox } from "./constants";
+import { CONTACT_STATUS, MAILBOX, MAILBOX_SERVICE_LABELS, RECIPIENT_STATUS, VERIFICATION, type Mailbox, type MailboxServiceId } from "./constants";
 import { prisma } from "./db";
-import { getKickboxApiKey } from "./settings";
+import { getConnectedMailboxServices, getMailboxService, type MailboxAccess } from "./settings";
 
 const API = "https://api.kickbox.com/v2";
 const VERIFY_TIMEOUT_MS = 8_000;
-const CONCURRENCY = 10;
+/** Peticiones a la vez. DeBounce corta a partir de cinco. */
+const CONCURRENCY: Record<MailboxServiceId, number> = { kickbox: 10, debounce: 4 };
 /** Cuántas se comprueban de una vez, para que quepan en una pasada del envío. */
 export const MAILBOX_CHECKS_PER_ROUND = 30;
 /** Pasado este tiempo, el resultado guardado ya no vale. */
@@ -58,13 +60,50 @@ async function request(path: string, apiKey: string, params: Record<string, stri
   return body;
 }
 
-/** Créditos que quedan. Sirve también para validar la clave antes de guardarla. */
-export async function kickboxBalance(apiKey: string): Promise<number | null> {
-  const { balance } = await request("balance", apiKey);
-  return typeof balance === "number" ? balance : null;
+const DEBOUNCE_API = "https://api.debounce.io/v1";
+
+/** Motivo según el código de DeBounce. */
+const DEBOUNCE_REASONS: Record<string, string> = {
+  "1": "El formato no es válido",
+  "2": "Es una trampa de spam",
+  "3": "Es un buzón temporal de usar y tirar",
+  "4": "Buzón dudoso: su dominio acepta cualquier dirección",
+  "6": "El buzón no existe",
+  "7": "Buzón dudoso: su servidor no ha contestado",
+};
+
+async function debounceRequest(path: string, apiKey: string, params: Record<string, string> = {}): Promise<Record<string, unknown>> {
+  let response: Response;
+  try {
+    response = await fetch(`${DEBOUNCE_API}/${path}?${new URLSearchParams({ ...params, api: apiKey })}`, {
+      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS + 12_000),
+    });
+  } catch {
+    // Sin el error original: su texto puede llevar la dirección con la clave.
+    throw new MailboxServiceError("DeBounce no responde. El envío espera y lo vuelve a intentar solo.", false);
+  }
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (response.status === 401 || response.status === 402 || response.status === 403) {
+    const inner = body.debounce as { error?: unknown } | undefined;
+    const detail = typeof inner?.error === "string" ? ` (${inner.error})` : "";
+    throw new MailboxServiceError(`DeBounce ha rechazado la comprobación: revisa la clave y los créditos${detail}.`, true);
+  }
+  if (!response.ok || String(body.success ?? "1") === "0") {
+    throw new MailboxServiceError("DeBounce no ha podido comprobar los buzones. El envío espera y lo vuelve a intentar solo.", false);
+  }
+  return body;
 }
 
-async function checkMailbox(email: string, apiKey: string): Promise<{ mailbox: Mailbox; reason: string | null }> {
+/** Créditos que quedan. Sirve también para validar la clave antes de guardarla. */
+export async function mailboxBalance({ service, apiKey }: MailboxAccess): Promise<number | null> {
+  const { balance } = service === "debounce" ? await debounceRequest("balance/", apiKey) : await request("balance", apiKey);
+  const credits = typeof balance === "string" ? Number(balance) : balance;
+  return typeof credits === "number" && Number.isFinite(credits) ? credits : null;
+}
+
+type Checked = { mailbox: Mailbox; reason: string | null };
+
+async function checkWithKickbox(email: string, apiKey: string): Promise<Checked> {
   const { result, reason } = await request("verify", apiKey, { email, timeout: String(VERIFY_TIMEOUT_MS) });
   if (result === "deliverable") return { mailbox: MAILBOX.EXISTS, reason: null };
   if (result === "undeliverable") return { mailbox: MAILBOX.MISSING, reason: REASONS[String(reason)] ?? "El buzón no existe" };
@@ -72,6 +111,20 @@ async function checkMailbox(email: string, apiKey: string): Promise<{ mailbox: M
     return { mailbox: MAILBOX.DOUBTFUL, reason: REASONS[String(reason)] ?? "Buzón dudoso: su servidor no ha contestado" };
   }
   throw new MailboxServiceError("Kickbox ha dado una respuesta que no se entiende. No se envía sin comprobar.", true);
+}
+
+async function checkWithDebounce(email: string, apiKey: string): Promise<Checked> {
+  const body = await debounceRequest("", apiKey, { email });
+  const { result, code } = (body.debounce ?? {}) as { result?: unknown; code?: unknown };
+  const reason = DEBOUNCE_REASONS[String(code)];
+  if (result === "Safe to Send") return { mailbox: MAILBOX.EXISTS, reason: null };
+  if (result === "Invalid") return { mailbox: MAILBOX.MISSING, reason: reason ?? "El buzón no existe" };
+  if (result === "Risky" || result === "Unknown") return { mailbox: MAILBOX.DOUBTFUL, reason: reason ?? "Buzón dudoso" };
+  throw new MailboxServiceError("DeBounce ha dado una respuesta que no se entiende. No se envía sin comprobar.", true);
+}
+
+function checkMailbox(email: string, { service, apiKey }: MailboxAccess): Promise<Checked> {
+  return service === "debounce" ? checkWithDebounce(email, apiKey) : checkWithKickbox(email, apiKey);
 }
 
 const isFresh = (contact: Contact): boolean =>
@@ -93,22 +146,22 @@ export async function holdUncheckedMailboxes(messages: Queued[]): Promise<boolea
   for (const { id, contact } of held) await hold(id, contact.verificationReason);
   if (unchecked.length === 0) return true;
 
-  const apiKey = await getKickboxApiKey();
-  if (!apiKey) throw new MailboxServiceError("Falta la clave de Kickbox para comprobar los buzones. Añádela en Ajustes y reanuda la campaña.", true);
+  const access = await getMailboxService();
+  if (!access) throw new MailboxServiceError("Falta la clave del servicio que comprueba los buzones. Añádela en Ajustes y reanuda la campaña.", true);
 
-  await inParallel(unchecked, async ({ id, contact }) => {
-    const { mailbox, reason } = await checkAndSave(contact, apiKey);
+  await inParallel(unchecked, CONCURRENCY[access.service], async ({ id, contact }) => {
+    const { mailbox, reason } = await checkAndSave(contact, access);
     if (mailbox !== MAILBOX.EXISTS) await hold(id, reason);
   });
   return true;
 }
 
 /** Al primer fallo no se empieza ninguna más. */
-async function inParallel<T>(items: T[], run: (item: T) => Promise<void>): Promise<void> {
+async function inParallel<T>(items: T[], width: number, run: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
   let failure: unknown = null;
   await Promise.all(
-    Array.from({ length: CONCURRENCY }, async () => {
+    Array.from({ length: width }, async () => {
       for (let next = queue.shift(); next && !failure; next = queue.shift()) {
         try {
           await run(next);
@@ -122,13 +175,17 @@ async function inParallel<T>(items: T[], run: (item: T) => Promise<void>): Promi
 }
 
 /** Cada resultado se guarda en cuanto llega: un fallo posterior no pierde lo ya pagado. */
-async function checkAndSave(contact: Pick<Contact, "id" | "email">, apiKey: string): Promise<{ mailbox: Mailbox; reason: string | null }> {
-  const { mailbox, reason } = await checkMailbox(contact.email, apiKey);
+async function checkAndSave(contact: Pick<Contact, "id" | "email">, access: MailboxAccess): Promise<Checked> {
+  return saveMailbox(contact.id, await checkMailbox(contact.email, access), access.service);
+}
+
+async function saveMailbox(contactId: string, { mailbox, reason }: Checked, service: MailboxServiceId): Promise<Checked> {
   await prisma.contact.update({
-    where: { id: contact.id },
+    where: { id: contactId },
     data: {
       mailboxResult: mailbox,
       mailboxCheckedAt: new Date(),
+      mailboxService: service,
       ...(mailbox === MAILBOX.EXISTS
         ? {}
         : {
@@ -172,15 +229,15 @@ export async function listMailboxSummary(listId: string): Promise<MailboxSummary
 
 /** Comprueba al azar una tanda de los que faltan en la lista, `limit` como mucho. Devuelve cuántos. */
 export async function checkListMailboxes(listId: string, limit = MAILBOX_CHECKS_PER_ROUND): Promise<number> {
-  const apiKey = await getKickboxApiKey();
-  if (!apiKey) throw new MailboxServiceError("Falta la clave de Kickbox. Un administrador puede añadirla en Ajustes.", true);
+  const access = await getMailboxService();
+  if (!access) throw new MailboxServiceError("Falta la clave del servicio que comprueba los buzones. Un administrador puede añadirla en Ajustes.", true);
   const members = await prisma.listMembership.findMany({
     where: mailboxMemberWhere(listId, "UNCHECKED"),
     select: { contactId: true },
   });
   const picked = sample(members.map((member) => member.contactId), Math.min(limit, MAILBOX_CHECKS_PER_ROUND));
   const contacts = await prisma.contact.findMany({ where: { id: { in: picked } }, select: { id: true, email: true } });
-  await inParallel(contacts, async (contact) => void (await checkAndSave(contact, apiKey)));
+  await inParallel(contacts, CONCURRENCY[access.service], async (contact) => void (await checkAndSave(contact, access)));
   return contacts.length;
 }
 
@@ -242,4 +299,60 @@ async function hold(recipientId: string, reason: string | null): Promise<void> {
     where: { id: recipientId, status: RECIPIENT_STATUS.PENDING },
     data: { status: RECIPIENT_STATUS.SKIPPED, error: `${reason ?? "Buzón dudoso"}. No se le ha enviado.` },
   });
+}
+
+// --- Comparar servicios --------------------------------------------------------
+
+export const COMPARE_MAX = 50;
+
+export type CompareRow = { email: string; results: Partial<Record<MailboxServiceId, Checked & { ms: number }>> };
+export type Comparison = {
+  services: { id: MailboxServiceId; label: string; exists: number; missing: number; doubtful: number; avgMs: number; error: string | null }[];
+  rows: CompareRow[];
+  /** Direcciones en las que todos los servicios dicen lo mismo. */
+  agree: number;
+};
+
+/**
+ * Pregunta por las mismas direcciones a todos los servicios conectados, para
+ * verlos lado a lado. Gasta un crédito por dirección en cada uno. De los
+ * contactos de la agenda se guarda lo que dice el servicio en uso.
+ */
+export async function compareMailboxServices(targets: { email: string; contactId?: string }[]): Promise<Comparison> {
+  const [connected, inUse] = await Promise.all([getConnectedMailboxServices(), getMailboxService()]);
+  const rows: CompareRow[] = targets.map(({ email }) => ({ email, results: {} }));
+
+  const services = await Promise.all(
+    connected.map(async (access) => {
+      let error: string | null = null;
+      try {
+        await inParallel(rows.map((row, index) => ({ row, target: targets[index] })), CONCURRENCY[access.service], async ({ row, target }) => {
+          const started = Date.now();
+          const checked = await checkMailbox(row.email, access);
+          row.results[access.service] = { ...checked, ms: Date.now() - started };
+          if (target.contactId && access.service === inUse?.service) await saveMailbox(target.contactId, checked, access.service);
+        });
+      } catch (failure) {
+        if (!(failure instanceof MailboxServiceError)) throw failure;
+        error = failure.message.replace(" El envío espera y lo vuelve a intentar solo.", "");
+      }
+      const done = rows.flatMap((row) => row.results[access.service] ?? []);
+      const count = (mailbox: Mailbox) => done.filter((entry) => entry.mailbox === mailbox).length;
+      return {
+        id: access.service,
+        label: MAILBOX_SERVICE_LABELS[access.service],
+        exists: count(MAILBOX.EXISTS),
+        missing: count(MAILBOX.MISSING),
+        doubtful: count(MAILBOX.DOUBTFUL),
+        avgMs: done.length ? Math.round(done.reduce((sum, entry) => sum + entry.ms, 0) / done.length) : 0,
+        error,
+      };
+    }),
+  );
+
+  const agree = rows.filter((row) => {
+    const seen = connected.map((access) => row.results[access.service]?.mailbox);
+    return seen.every((mailbox) => mailbox !== undefined && mailbox === seen[0]);
+  }).length;
+  return { services, rows, agree };
 }

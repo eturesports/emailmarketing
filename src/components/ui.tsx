@@ -72,6 +72,21 @@ export function LinkButton({ className, variant = "primary", size = "md", childr
   );
 }
 
+/** Enlace de descarga con aspecto de botón: un `<a>` normal, para que el navegador baje el fichero. */
+export function DownloadButton({
+  className,
+  variant = "secondary",
+  size = "md",
+  children,
+  ...props
+}: React.AnchorHTMLAttributes<HTMLAnchorElement> & { variant?: ButtonVariant; size?: ButtonSize }) {
+  return (
+    <a download className={cn(BUTTON_BASE, BUTTON_VARIANTS[variant], BUTTON_SIZES[size], className)} {...props}>
+      {children}
+    </a>
+  );
+}
+
 // --- Contenedores ------------------------------------------------------------
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {

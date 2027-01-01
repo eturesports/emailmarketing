@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
-import { MAILBOX, VERIFICATION, VERIFICATION_LABELS, type Verification } from "@/lib/constants";
+import { MAILBOX, MAILBOX_SERVICE_LABELS, VERIFICATION, VERIFICATION_LABELS, type Verification } from "@/lib/constants";
 import { formatDateTime, formatNumber, truncate } from "@/lib/utils";
 import { Badge, Card, CardHeader, PageHeader, Table, Td, Th } from "@/components/ui";
 import { Donut, LinkTabs, Pager } from "@/components/charts";
 import { VerifyButton } from "@/components/verify-button";
 import { AddressRemover, RetireButtons } from "@/components/address-remover";
+import { MailboxCompare } from "@/components/mailbox-compare";
+import { getConnectedMailboxServices } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Verificación" };
 export const dynamic = "force-dynamic";
@@ -173,6 +175,10 @@ export default async function VerificationPage({ searchParams }: { searchParams:
   ]);
 
   const canDelete = isAdmin(user);
+  const [compareServices, compareLists] = await Promise.all([
+    getConnectedMailboxServices(),
+    prisma.contactList.findMany({ where: { sheetCampaignId: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  ]);
   const invalidTotal = groups.find((group) => group.verification === VERIFICATION.INVALID)?._count._all ?? 0;
   const invalidInLists = await prisma.contact.count({ where: { verification: VERIFICATION.INVALID, memberships: { some: {} } } });
 
@@ -206,7 +212,7 @@ export default async function VerificationPage({ searchParams }: { searchParams:
           <p className="mt-1 text-sm text-ink-muted">
             {invalidTotal === 0
               ? "Ahora mismo no hay ninguna marcada como no válida."
-              : `${formatNumber(invalidTotal)} ${invalidTotal === 1 ? "contacto tiene" : "contactos tienen"} la dirección marcada como no válida, por Kickbox o por la comprobación propia. Ya no ${invalidTotal === 1 ? "recibe" : "reciben"} envíos; ${formatNumber(invalidInLists)} ${invalidInLists === 1 ? "sigue apuntado" : "siguen apuntados"} en alguna lista.`}
+              : `${formatNumber(invalidTotal)} ${invalidTotal === 1 ? "contacto tiene" : "contactos tienen"} la dirección marcada como no válida, por un servicio de comprobación o por la comprobación propia. Ya no ${invalidTotal === 1 ? "recibe" : "reciben"} envíos; ${formatNumber(invalidInLists)} ${invalidInLists === 1 ? "sigue apuntado" : "siguen apuntados"} en alguna lista.`}
           </p>
           {invalidTotal > 0 ? (
             <div className="mt-4 space-y-3">
@@ -218,6 +224,17 @@ export default async function VerificationPage({ searchParams }: { searchParams:
           ) : null}
         </Card>
       </div>
+
+      {compareServices.length >= 2 && canDelete ? (
+        <Card className="mb-4 p-5">
+          <h2 className="font-medium text-ink">Comparar plataformas</h2>
+          <p className="mb-4 mt-1 text-sm text-ink-muted">
+            Pregunta por las mismas direcciones a {compareServices.map((entry) => MAILBOX_SERVICE_LABELS[entry.service]).join(" y ")} y enseña
+            en qué coinciden. Gasta un crédito por dirección en cada uno.
+          </p>
+          <MailboxCompare lists={compareLists} services={compareServices.map((entry) => MAILBOX_SERVICE_LABELS[entry.service])} />
+        </Card>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="p-5">
@@ -256,7 +273,7 @@ export default async function VerificationPage({ searchParams }: { searchParams:
 
       {mailboxGroups.length > 0 ? (
         <Card className="mt-4 p-5">
-          <p className="text-xs font-medium text-ink-muted">Buzones comprobados con Kickbox</p>
+          <p className="text-xs font-medium text-ink-muted">Buzones comprobados con un servicio externo</p>
           <p className="mt-1 text-sm">
             {formatNumber(mailboxCount(MAILBOX.EXISTS))} existen, {formatNumber(mailboxCount(MAILBOX.MISSING))} no existen y{" "}
             {formatNumber(mailboxCount(MAILBOX.DOUBTFUL))} son dudosos.
@@ -291,7 +308,7 @@ export default async function VerificationPage({ searchParams }: { searchParams:
           <p className="mt-3">
             Las no válidas quedan fuera de los envíos automáticamente. Para saber si un buzón concreto existe, abre
             una <Link href="/listas" className="text-brand hover:underline">lista</Link> y pulsa «Comprobar buzones». Lo hace
-            Kickbox, un servicio externo de pago.
+            el servicio conectado en Ajustes (Kickbox o DeBounce), de pago.
           </p>
         </Card>
       </div>

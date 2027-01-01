@@ -202,7 +202,7 @@ export function AutopilotEditor({
               <span>
                 Comprobar que cada buzón existe antes de enviar
                 <span className="block text-xs text-ink-faint">
-                  Usa un crédito de Kickbox por dirección nueva. Los que no existen y los dudosos no reciben el correo. Necesita la clave en Ajustes. Solo en envíos por Resend.
+                  Usa un crédito del servicio conectado (Kickbox o DeBounce) por dirección nueva. Los que no existen y los dudosos no reciben el correo. Necesita la clave en Ajustes. Solo en envíos por Resend.
                 </span>
               </span>
             </label>

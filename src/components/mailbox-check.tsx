@@ -19,11 +19,12 @@ const BUSY_WAIT_MS = 4_000;
 /** Seguidas sin poder entrar porque hay un envío en marcha: se deja para luego. */
 const MAX_BUSY = 15;
 
-/** Pregunta a Kickbox por los buzones de la lista, diciendo antes lo que cuesta. */
+/** Pregunta al servicio en uso por los buzones de la lista, diciendo antes lo que cuesta. */
 export function MailboxCheck({
   listId,
   listName,
   connected,
+  service,
   summary: initial,
   current,
   hrefs,
@@ -31,6 +32,8 @@ export function MailboxCheck({
   listId: string;
   listName: string;
   connected: boolean;
+  /** Nombre del servicio que comprueba: Kickbox o DeBounce. */
+  service: string;
   summary: MailboxSummary;
   current: string;
   hrefs: Record<Key, string>;
@@ -68,7 +71,7 @@ export function MailboxCheck({
       const credits = typeof balance === "number" ? ` Te quedan ${formatNumber(balance)}.` : "";
       const short = typeof balance === "number" && balance < cost ? " No llegan para todas: se comprobarán las que se pueda." : "";
       const which = cost < before.unchecked ? `${formatNumber(cost)} direcciones al azar, de las ${formatNumber(before.unchecked)} que faltan,` : `${formatNumber(cost)} direcciones`;
-      if (!window.confirm(`Se comprobarán ${which} y se gastarán hasta ${formatNumber(cost)} créditos de Kickbox.${credits}${short}\n\nKickbox recibirá esas direcciones. ¿Continuar?`)) return;
+      if (!window.confirm(`Se comprobarán ${which} y se gastarán hasta ${formatNumber(cost)} créditos de ${service}.${credits}${short}\n\n${service} recibirá esas direcciones. ¿Continuar?`)) return;
 
       setLive(before);
       setLeft(cost);
@@ -126,7 +129,7 @@ export function MailboxCheck({
         <div className="min-w-0">
           <h2 className="text-sm font-medium">Buzones</h2>
           <p className="text-xs text-ink-muted">
-            {connected ? "Kickbox comprueba si cada dirección existe. El resultado vale 90 días y no se paga dos veces." : "Para saber si cada dirección existe hace falta conectar Kickbox."}
+            {connected ? `${service} comprueba si cada dirección existe. El resultado vale 90 días y no se paga dos veces.` : "Para saber si cada dirección existe hace falta conectar Kickbox o DeBounce en Ajustes."}
           </p>
         </div>
         {!connected ? (

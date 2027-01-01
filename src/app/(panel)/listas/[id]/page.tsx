@@ -11,9 +11,9 @@ import { ListMembers } from "@/components/list-members";
 import { IconChevronLeft, IconUsers } from "@/components/icons";
 import { MailboxCheck } from "@/components/mailbox-check";
 import { RetireButtons } from "@/components/address-remover";
-import { CONTACT_STATUS, MAILBOX_LABELS } from "@/lib/constants";
+import { CONTACT_STATUS, MAILBOX_LABELS, mailboxServiceLabel } from "@/lib/constants";
 import { listMailboxSummary, mailboxMemberWhere } from "@/lib/mailbox";
-import { getKickboxApiKey } from "@/lib/settings";
+import { getMailboxService } from "@/lib/settings";
 import { LIST_OPTED_OUT, LIST_STATES, listMemberWhere, listStateOf } from "@/lib/list-membership";
 import { formatDate, formatNumber } from "@/lib/utils";
 
@@ -45,7 +45,7 @@ export default async function ListDetailPage({
   const mailbox = wantedMailbox in MAILBOX_LABELS ? (wantedMailbox as keyof typeof MAILBOX_LABELS) : "";
   const memberWhere = { AND: [listMemberWhere(id, search, state), ...(mailbox ? [mailboxMemberWhere(id, mailbox)] : [])] };
 
-  const [mailboxes, kickboxKey] = await Promise.all([listMailboxSummary(id), getKickboxApiKey()]);
+  const [mailboxes, mailboxAccess] = await Promise.all([listMailboxSummary(id), getMailboxService()]);
   const [memberships, found, total, subscribed, campaigns, stateCounts] = await Promise.all([
     prisma.listMembership.findMany({
       where: memberWhere,
@@ -147,7 +147,7 @@ export default async function ListDetailPage({
         <Card className="mb-4 space-y-3 border-danger-soft p-4">
           <p className="text-sm">
             <span className="font-medium">
-              Kickbox dice que {formatNumber(mailboxes.missing)} {mailboxes.missing === 1 ? "buzón de esta lista no existe" : "buzones de esta lista no existen"}.
+              {mailboxes.missing === 1 ? "Un buzón de esta lista no existe" : `${formatNumber(mailboxes.missing)} buzones de esta lista no existen`}, según la comprobación.
             </span>{" "}
             <span className="text-ink-muted">
               Ya no se les envía. Puedes quitarlos de la lista (siguen en Contactos) o eliminarlos del todo: su dirección queda en Bloqueados.
@@ -167,7 +167,8 @@ export default async function ListDetailPage({
         <MailboxCheck
           listId={list.id}
           listName={list.name}
-          connected={kickboxKey !== null}
+          connected={mailboxAccess !== null}
+          service={mailboxServiceLabel(mailboxAccess?.service)}
           summary={mailboxes}
           current={mailbox}
           hrefs={{
@@ -182,7 +183,7 @@ export default async function ListDetailPage({
       <Card>
         <CardHeader
           title="Contactos de la lista"
-          description={`${mailbox ? `Buzones: ${MAILBOX_LABELS[mailbox].toLowerCase()} (${formatNumber(found)}). ` : ""}${search ? `${formatNumber(found)} con «${search}». ` : ""}Página ${page} de ${totalPages}. Marca uno o varios para quitarlos de la lista.`}
+          description={`${mailbox ? `Buzones: ${MAILBOX_LABELS[mailbox].toLowerCase()} (${formatNumber(found)}). ` : ""}${search ? `${formatNumber(found)} con «${search}». ` : ""}Página ${page} de ${totalPages}. Marca uno o varios para quitarlos de la lista o eliminarlos como contactos.`}
         />
         <form action={`/listas/${list.id}`} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3">
           <label htmlFor="list-search" className="sr-only">

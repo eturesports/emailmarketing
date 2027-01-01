@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
+import { MAILBOX_SERVICES, MAILBOX_SERVICE_LABELS } from "@/lib/constants";
 import { isPending } from "@/lib/access";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { Card, CardHeader, PageHeader } from "@/components/ui";
 import { TrackingModeForm } from "@/components/tracking-mode-form";
-import { KickboxForm } from "@/components/kickbox-form";
+import { MailboxServicesForm } from "@/components/mailbox-services-form";
 import { SettingsForm } from "@/components/settings-form";
 import { env } from "@/lib/env";
 import { aggregateCapacity, getCapacity, getResendCeiling } from "@/lib/quota";
 import { getSafetyStatus } from "@/lib/safety";
-import { getKickboxApiKey, getMailIdentity, getResendConfig, getTrackingConfig, getTrackingMode } from "@/lib/settings";
+import { getConnectedMailboxServices, getMailboxService, getMailIdentity, getResendConfig, getTrackingConfig, getTrackingMode } from "@/lib/settings";
 import { formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Ajustes" };
@@ -35,7 +36,7 @@ export default async function SettingsPage() {
     getResendCeiling(),
   ]);
 
-  const [trackingMode, kickboxKey] = await Promise.all([getTrackingMode(), getKickboxApiKey()]);
+  const [trackingMode, mailboxConnected, mailboxInUse] = await Promise.all([getTrackingMode(), getConnectedMailboxServices(), getMailboxService()]);
   const capacity = await getCapacity(senders);
   const { limit: ceiling } = aggregateCapacity(capacity);
 
@@ -72,8 +73,23 @@ export default async function SettingsPage() {
       </Card>
 
       <Card className="mt-4">
-        <CardHeader title="Comprobar buzones con Kickbox" description="Evita rebotes: pregunta si el buzón existe justo antes de enviar." />
-        <KickboxForm configured={kickboxKey !== null} canEdit={admin} />
+        <CardHeader
+          title="Comprobar buzones"
+          description="Evita rebotes: un servicio externo dice si el buzón existe justo antes de enviar. Conecta uno, o varios para compararlos en Verificación."
+        />
+        <MailboxServicesForm
+          canEdit={admin}
+          inUse={mailboxInUse?.service ?? null}
+          services={MAILBOX_SERVICES.map((id) => ({
+            id,
+            label: MAILBOX_SERVICE_LABELS[id],
+            configured: mailboxConnected.some((entry) => entry.service === id),
+            note:
+              id === "kickbox"
+                ? "La clave se crea en kickbox.com, en API Keys, de tipo Production."
+                : "La clave se crea en app.debounce.io, en API. Al registrarse da 100 comprobaciones gratis.",
+          }))}
+        />
       </Card>
 
       <Card className="mt-4">

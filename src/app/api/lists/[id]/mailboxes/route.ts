@@ -4,8 +4,8 @@ import { prisma } from "@/lib/db";
 import { ApiError, requireApiUser } from "@/lib/auth";
 import { handleApi } from "@/lib/api";
 import { withWorkerLock } from "@/lib/lock";
-import { MailboxServiceError, checkListMailboxes, kickboxBalance, listMailboxSummary } from "@/lib/mailbox";
-import { getKickboxApiKey } from "@/lib/settings";
+import { MailboxServiceError, checkListMailboxes, listMailboxSummary, mailboxBalance } from "@/lib/mailbox";
+import { getMailboxService } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -22,7 +22,7 @@ async function open(params: Params["params"]): Promise<string> {
   return id;
 }
 
-/** Una avería de Kickbox se cuenta tal cual a quien ha pulsado el botón. */
+/** Una avería del servicio se cuenta tal cual a quien ha pulsado el botón. */
 async function explained<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
@@ -36,9 +36,9 @@ async function explained<T>(work: () => Promise<T>): Promise<T> {
 export async function GET(_request: NextRequest, { params }: Params) {
   return handleApi(async () => {
     const id = await open(params);
-    const apiKey = await getKickboxApiKey();
-    if (!apiKey) throw new ApiError(409, "Falta la clave de Kickbox. Un administrador puede añadirla en Ajustes.");
-    const [summary, balance] = await Promise.all([listMailboxSummary(id), explained(() => kickboxBalance(apiKey))]);
+    const access = await getMailboxService();
+    if (!access) throw new ApiError(409, "Falta la clave del servicio que comprueba los buzones. Un administrador puede añadirla en Ajustes.");
+    const [summary, balance] = await Promise.all([listMailboxSummary(id), explained(() => mailboxBalance(access))]);
     return { summary, balance };
   });
 }

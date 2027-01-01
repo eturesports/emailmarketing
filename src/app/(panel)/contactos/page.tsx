@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
+import { mailboxServiceLabel } from "@/lib/constants";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 import { ContactTabs } from "@/components/contact-tabs";
@@ -86,6 +87,7 @@ export default async function ContactsPage({
           verification: contact.verification,
           verificationReason: contact.verificationReason,
           mailbox: contact.mailboxResult,
+          mailboxService: mailboxServiceLabel(contact.mailboxService),
           createdAt: contact.createdAt.toISOString(),
           lists: contact.memberships.map((membership) => membership.list),
         }))}

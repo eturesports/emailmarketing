@@ -108,6 +108,7 @@ export async function applyKickboxResults(rows: KickboxRow[], save: boolean): Pr
           // El mismo sitio donde lo guarda la comprobación al enviar: no se paga otra vez.
           mailboxResult: group[0].mailbox,
           mailboxCheckedAt: now,
+          mailboxService: "kickbox",
           verifiedAt: now,
         },
       }),
