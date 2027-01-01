@@ -12,6 +12,8 @@ import { formatDateTime } from "./utils";
 
 /** Cómo empieza el aviso de «aún no toca»: no es un fallo, y el informe no lo enseña. */
 export const OUTSIDE_SCHEDULE = "Fuera del horario de la campaña.";
+/** Lo mismo para el ritmo por hora: la campaña va a su paso, no pasa nada. */
+export const RATE_REACHED = "Alcanzado el ritmo de";
 
 /**
  * Piezas comunes a las dos formas de vaciar la cola: de uno en uno por Google
@@ -47,6 +49,12 @@ export function messageIdFor(recipientId: string): string {
  * campaña. Enviar 2.000 correos en dos minutos es la forma más rápida de que el
  * proveedor limite las cuentas, aunque quede cuota de sobra.
  */
+/** Lo que separa dos pasadas del envío en horario normal. */
+const PASS_MS = 5 * 60_000;
+
+/** Las pruebas del motor apagan el reparto para encadenar pasadas sin esperar. */
+export const pacing = { spread: true };
+
 export async function allowanceForThisPass(campaign: Campaign, batchSize: number): Promise<number> {
   const oneHourAgo = new Date(Date.now() - 3_600_000);
 
@@ -54,7 +62,14 @@ export async function allowanceForThisPass(campaign: Campaign, batchSize: number
     where: { campaignId: campaign.id, status: RECIPIENT_STATUS.SENT, sentAt: { gte: oneHourAgo } },
   });
 
-  const byRate = Math.min(batchSize, campaign.sendRatePerHour - sentLastHour);
+  // Repartido: en cada pasada sale sólo lo que toca por el tiempo pasado desde
+  // el último envío, no la hora entera de golpe. Al empezar, lo de una pasada.
+  const last = await prisma.recipient.aggregate({ where: { campaignId: campaign.id, status: RECIPIENT_STATUS.SENT }, _max: { sentAt: true } });
+  const lastSentAt = last._max.sentAt?.getTime() ?? 0;
+  const elapsed = Math.min(3_600_000, lastSentAt > oneHourAgo.getTime() ? Date.now() - lastSentAt : PASS_MS);
+  const bySpread = pacing.spread ? Math.floor((campaign.sendRatePerHour * elapsed) / 3_600_000) : batchSize;
+
+  const byRate = Math.min(batchSize, campaign.sendRatePerHour - sentLastHour, bySpread);
   const today = await leftToday(campaign);
   return Math.max(0, today === null ? byRate : Math.min(byRate, today));
 }

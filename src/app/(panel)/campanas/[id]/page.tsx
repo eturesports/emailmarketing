@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { OUTSIDE_SCHEDULE } from "@/lib/campaign-core";
+import { OUTSIDE_SCHEDULE, RATE_REACHED } from "@/lib/campaign-core";
 import type { Metadata } from "next";
 import { CampaignActions } from "@/components/campaign-actions";
 import { CampaignSchedule } from "@/components/campaign-schedule";
@@ -320,7 +320,7 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
           unsubCount: campaign.unsubCount,
           bounceCount: campaign.bounceCount,
           // Esperar a su horario no es un aviso: el horario ya se ve en la campaña.
-          lastError: campaign.lastError?.startsWith(OUTSIDE_SCHEDULE) ? null : campaign.lastError,
+          lastError: campaign.lastError?.startsWith(OUTSIDE_SCHEDULE) || campaign.lastError?.startsWith(RATE_REACHED) ? null : campaign.lastError,
         }}
         recipients={recipients.map((recipient) => ({
           id: recipient.id,

@@ -2,11 +2,13 @@ import "./env";
 import crypto from "node:crypto";
 import { prisma } from "../src/lib/db";
 import * as settings from "../src/lib/settings";
+import { pacing } from "../src/lib/campaign-core";
 
 export { prisma };
 
 
 export async function reset(): Promise<void> {
+  pacing.spread = false;
   await prisma.$executeRawUnsafe(
     `TRUNCATE "Contact","Company","SavedView","CampaignView","ContactList","Campaign","Sender","SendLog","Setting","SendBatch","WorkerLock","Suppression","ImportJob","User","Event","MailImage" CASCADE`,
   );

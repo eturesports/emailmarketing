@@ -13,6 +13,7 @@ import {
   type ProcessResult,
   type QueuedMessage,
   type Slot,
+  RATE_REACHED,
 } from "./campaign-core";
 import { CONSENT_FILTER, SKIP_REASON, canReceive } from "./consent";
 import { getCapacity, recordSenderSend } from "./quota";
@@ -187,7 +188,7 @@ export async function processResendCampaign(
       return finish({
         kind: "stop",
         stopped: "rate",
-        message: `Alcanzado el ritmo de ${campaign.sendRatePerHour} correos por hora. El envío sigue solo.`,
+        message: `${RATE_REACHED} ${campaign.sendRatePerHour} correos por hora. El envío sigue solo.`,
       });
     }
 

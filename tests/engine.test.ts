@@ -15,6 +15,7 @@ import { getMailboxService, setMailboxKey, setMailboxService, setMailIdentity, s
 import { MailboxServiceError, checkListMailboxes, compareMailboxServices, createListOfExisting, emailableTiming, listMailboxSummary, mailboxBalance } from "../src/lib/mailbox";
 import { withWorkerLock } from "../src/lib/lock";
 import { mailboxBadge } from "../src/lib/constants";
+import { pacing } from "../src/lib/campaign-core";
 import { WEB_LEADS_LIST_NAME, getWebLeadsState, syncWebLeads } from "../src/lib/web-leads";
 import { acknowledgeSafety, getCampaignSafety, getSafetyStatus } from "../src/lib/safety";
 
@@ -850,6 +851,27 @@ test("sin la casilla marcada tampoco se envía a un buzón dudoso o inexistente 
   assert.equal(statusOf(contacts[0].id), "SKIPPED");
   assert.equal(statusOf(contacts[1].id), "SKIPPED");
   assert.equal(statusOf(contacts[2].id), "SENT");
+});
+
+test("el ritmo por hora se reparte entre pasadas, no sale de golpe", async () => {
+  const { campaign } = await createCampaign(100, { sendRatePerHour: 120 });
+  const resend = fakeResend();
+  await buildQueue(campaign.id);
+  pacing.spread = true;
+  try {
+    // Al empezar sale lo de una pasada de cinco minutos: 120 por hora son 10.
+    await processCampaign(campaign.id);
+    assert.equal(resend.delivered().length, 10);
+    // Otra pasada seguida no añade nada.
+    await processCampaign(campaign.id);
+    assert.equal(resend.delivered().length, 10);
+    // Seis minutos después salen los 12 que tocan por ese tiempo.
+    await prisma.recipient.updateMany({ where: { campaignId: campaign.id, status: "SENT" }, data: { sentAt: new Date(Date.now() - 6 * 60_000) } });
+    await processCampaign(campaign.id);
+    assert.equal(resend.delivered().length, 22);
+  } finally {
+    pacing.spread = false;
+  }
 });
 
 test("el CSV de Emailable etiqueta igual que el de Kickbox", async () => {
