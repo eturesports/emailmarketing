@@ -871,19 +871,27 @@ test("el ritmo por hora se reparte entre pasadas, no sale de golpe", async () =>
   const resend = fakeResend();
   await buildQueue(campaign.id);
   pacing.spread = true;
+  const wait = pacing.wait;
+  const waits: number[] = [];
+  pacing.wait = async (ms) => void waits.push(ms);
   try {
-    // Al empezar sale lo de una pasada de cinco minutos: 120 por hora son 10.
+    // 120 por hora son 10 cada cinco minutos, pero al pulsar «Reanudar» sólo hay unos segundos:
+    // salen los que caben de uno en uno, con su espera, y el resto queda para la pasada siguiente.
     await processCampaign(campaign.id);
-    assert.equal(resend.delivered().length, 10);
+    assert.equal(resend.delivered().length, 2);
+    assert.equal(resend.calls.length, 2);
+    assert.deepEqual(waits, [5_000]);
     // Otra pasada seguida no añade nada.
     await processCampaign(campaign.id);
-    assert.equal(resend.delivered().length, 10);
-    // Seis minutos después salen los 12 que tocan por ese tiempo.
+    assert.equal(resend.delivered().length, 2);
+    // Seis minutos después vuelve a salir otra tanda, también de uno en uno.
     await prisma.recipient.updateMany({ where: { campaignId: campaign.id, status: "SENT" }, data: { sentAt: new Date(Date.now() - 6 * 60_000) } });
     await processCampaign(campaign.id);
-    assert.equal(resend.delivered().length, 22);
+    assert.equal(resend.delivered().length, 4);
+    assert.equal(resend.calls.length, 4);
   } finally {
     pacing.spread = false;
+    pacing.wait = wait;
   }
 });
 

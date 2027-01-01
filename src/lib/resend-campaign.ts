@@ -14,6 +14,7 @@ import {
   type QueuedMessage,
   type Slot,
   RATE_REACHED,
+  pacing,
 } from "./campaign-core";
 import { CONSENT_FILTER, SKIP_REASON, canReceive } from "./consent";
 import { getCapacity, recordSenderSend } from "./quota";
@@ -154,6 +155,10 @@ export async function processResendCampaign(
 
   const checkMailbox = parseAutopilot(campaign.autopilot)?.checkMailbox ?? false;
 
+  // Con espera entre correos, lo que toca en esta pasada sale de uno en uno.
+  let oneByOne: { left: number; gapMs: number } | null = null;
+  let measured = false;
+
   while (!pass.expired) {
     const [current, tripped] = await Promise.all([
       prisma.campaign.findUnique({ where: { id: campaignId }, select: { status: true } }),
@@ -183,7 +188,16 @@ export async function processResendCampaign(
       });
     }
 
-    const allowance = await allowanceForThisPass(campaign, RESEND_BATCH_SIZE);
+    const allowance: number = oneByOne ? oneByOne.left : await allowanceForThisPass(campaign, RESEND_BATCH_SIZE);
+    if (!measured && pacing.spread) {
+      measured = true;
+      // La espera es la del ritmo elegido. Si en la pasada no cabe lo que toca se aprieta,
+      // pero nunca por debajo de unos segundos: lo que no quepa sale en la siguiente.
+      const nominal = 3_600_000 / campaign.sendRatePerHour;
+      const available = Math.max(0, options.deadline - Date.now() - GAP_MARGIN_MS);
+      const gapMs = Math.max(Math.min(nominal, available / Math.max(1, allowance)), Math.min(nominal, TIGHTEST_GAP_MS));
+      if (allowance > 0 && nominal >= MIN_GAP_MS) oneByOne = { left: Math.min(allowance, Math.floor(available / gapMs) + 1), gapMs };
+    }
     if (allowance <= 0) {
       return finish({
         kind: "stop",
@@ -202,7 +216,7 @@ export async function processResendCampaign(
       // Los envíos iniciales primero: un seguimiento nunca adelanta a otro contacto
       // que todavía espera su primer correo.
       orderBy: [{ rootId: { sort: "asc", nulls: "first" } }, { sendOrder: "asc" }, { id: "asc" }],
-      take: Math.min(allowance, room, checkMailbox ? MAILBOX_CHECKS_PER_ROUND : RESEND_BATCH_SIZE),
+      take: oneByOne ? 1 : Math.min(allowance, room, checkMailbox ? MAILBOX_CHECKS_PER_ROUND : RESEND_BATCH_SIZE),
     })) as QueuedMessage[];
     if (pending.length === 0) break;
 
@@ -281,10 +295,22 @@ export async function processResendCampaign(
 
     const outcome = await deliver(pass, await claim(campaignId, items));
     if (outcome.kind === "stop") return finish(outcome);
+    if (oneByOne) {
+      oneByOne.left -= items.length;
+      if (oneByOne.left <= 0) break;
+      await pacing.wait(oneByOne.gapMs);
+    }
   }
 
   return finish(pass.expired ? { kind: "stop", stopped: "time", message: "El envío sigue en la próxima pasada." } : undefined);
 }
+
+/** Por debajo de un segundo no merece ir de uno en uno: sale en lotes. */
+const MIN_GAP_MS = 1_000;
+/** Lo más que se aprieta la espera cuando una pasada va con retraso. */
+const TIGHTEST_GAP_MS = 5_000;
+/** Lo que se reserva de la pasada para cerrar el último envío. */
+const GAP_MARGIN_MS = 15_000;
 
 type BatchItem = { recipientId: string; senderId: string; payload: ResendPayload };
 

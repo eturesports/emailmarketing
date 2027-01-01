@@ -206,7 +206,7 @@ export function AutopilotEditor({
                 </span>
               </span>
             </label>
-            <p className="text-xs text-ink-faint">Son {formatNumber(ratePerHour)} correos por hora, entre todas las cuentas de la campaña.</p>
+            <p className="text-xs text-ink-faint">Son {formatNumber(ratePerHour)} correos por hora, entre todas las cuentas de la campaña. Por Resend salen de uno en uno con esa espera; por debajo de un segundo, en lotes.</p>
           </div>
         </section>
 

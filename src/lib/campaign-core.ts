@@ -53,7 +53,7 @@ export function messageIdFor(recipientId: string): string {
 const PASS_MS = 5 * 60_000;
 
 /** Las pruebas del motor apagan el reparto para encadenar pasadas sin esperar. */
-export const pacing = { spread: true };
+export const pacing = { spread: true, wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) };
 
 export async function allowanceForThisPass(campaign: Campaign, batchSize: number): Promise<number> {
   const oneHourAgo = new Date(Date.now() - 3_600_000);
